@@ -9,6 +9,7 @@ import {
   type VocabularyItem,
   type YakouSettings,
 } from '@yakou/shared-types';
+import { buildFuriganaNotation, exportNotesToDelimited } from '@yakou/srs-engine';
 import {
   createYakouDatabase,
   deleteVocabulary,
@@ -95,6 +96,31 @@ export function OptionsApp() {
     a.click();
     URL.revokeObjectURL(url);
     setStatusMessage(`Đã xuất ${bundle.items.length} từ (JSON v1, không chứa khóa bí mật).`);
+  };
+
+  const handleExportAnkiTsv = async () => {
+    setErrorMessage(null);
+    const list = await listVocabulary(db);
+    const nowIso = new Date().toISOString();
+    const asNotes = list.map((v) => ({
+      ...v,
+      deckId: 'deck_default',
+      furigana: buildFuriganaNotation(v.headword, v.reading),
+      createdAt: v.createdAt || nowIso,
+      updatedAt: v.updatedAt || nowIso,
+    }));
+    const tsv = exportNotesToDelimited(asNotes, 'tsv', {
+      includeAnkiHeaders: true,
+      includeNoteId: true,
+    });
+    const blob = new Blob([tsv], { type: 'text/tab-separated-values;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yakou-extension-anki-${new Date().toISOString().slice(0, 10)}.tsv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage(`Đã xuất ${asNotes.length} mục ra TSV tương thích Anki (13 trường, không chứa khóa bí mật).`);
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -208,6 +234,14 @@ export function OptionsApp() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
               <button type="button" className="yk-btn yk-btn-primary" onClick={() => void handleExport()}>
                 {t.exportJson}
+              </button>
+              <button
+                type="button"
+                className="yk-btn"
+                onClick={() => void handleExportAnkiTsv()}
+                data-testid="ext-export-anki-tsv-btn"
+              >
+                {t.exportTsv}
               </button>
 
               <select

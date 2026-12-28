@@ -104,31 +104,59 @@ export async function updateVocabulary(
   rawPatch: UpdateVocabularyInput,
 ): Promise<VocabularyItem | null> {
   const patch = UpdateVocabularyInputSchema.parse(rawPatch);
-  const existing = await db.vocabulary.get(id);
-  if (!existing) return null;
+  let result: VocabularyItem | null = null;
 
-  const updated: VocabularyItem = {
-    ...existing,
-    ...(patch.meaningsVi !== undefined ? { meaningsVi: patch.meaningsVi } : {}),
-    ...(patch.viStatus !== undefined ? { viStatus: patch.viStatus } : {}),
-    ...(patch.meaningsEn !== undefined ? { meaningsEn: patch.meaningsEn } : {}),
-    ...(patch.sentence !== undefined ? { sentence: patch.sentence || undefined } : {}),
-    ...(patch.translationVi !== undefined ? { translationVi: patch.translationVi || undefined } : {}),
-    ...(patch.translationEn !== undefined ? { translationEn: patch.translationEn || undefined } : {}),
-    ...(patch.translationProvider !== undefined
-      ? { translationProvider: patch.translationProvider || undefined }
-      : {}),
-    ...(patch.grammarNotes !== undefined ? { grammarNotes: patch.grammarNotes || undefined } : {}),
-    ...(patch.notes !== undefined ? { notes: patch.notes || undefined } : {}),
-    ...(patch.tags !== undefined
-      ? { tags: [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))] }
-      : {}),
-    ...(patch.jlptLevel !== undefined ? { jlptLevel: patch.jlptLevel ?? undefined } : {}),
-    updatedAt: new Date().toISOString(),
-  };
+  await db.transaction('rw', [db.vocabulary, db.srsNotes], async () => {
+    const existing = await db.vocabulary.get(id);
+    if (!existing) return;
 
-  await db.vocabulary.put(updated);
-  return updated;
+    const nowIso = new Date().toISOString();
+    const updated: VocabularyItem = {
+      ...existing,
+      ...(patch.meaningsVi !== undefined ? { meaningsVi: patch.meaningsVi } : {}),
+      ...(patch.viStatus !== undefined ? { viStatus: patch.viStatus } : {}),
+      ...(patch.meaningsEn !== undefined ? { meaningsEn: patch.meaningsEn } : {}),
+      ...(patch.sentence !== undefined ? { sentence: patch.sentence || undefined } : {}),
+      ...(patch.translationVi !== undefined ? { translationVi: patch.translationVi || undefined } : {}),
+      ...(patch.translationEn !== undefined ? { translationEn: patch.translationEn || undefined } : {}),
+      ...(patch.translationProvider !== undefined
+        ? { translationProvider: patch.translationProvider || undefined }
+        : {}),
+      ...(patch.grammarNotes !== undefined ? { grammarNotes: patch.grammarNotes || undefined } : {}),
+      ...(patch.notes !== undefined ? { notes: patch.notes || undefined } : {}),
+      ...(patch.tags !== undefined
+        ? { tags: [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))] }
+        : {}),
+      ...(patch.jlptLevel !== undefined ? { jlptLevel: patch.jlptLevel ?? undefined } : {}),
+      updatedAt: nowIso,
+    };
+
+    await db.vocabulary.put(updated);
+
+    // Sync edited fields to linked SRS note WITHOUT touching srsCards scheduling or reviewLogs
+    const linkedNote = await db.srsNotes.where('vocabularyId').equals(id).first();
+    if (linkedNote) {
+      await db.srsNotes.put({
+        ...linkedNote,
+        meaningsVi: updated.meaningsVi,
+        viStatus: updated.viStatus,
+        meaningsEn: updated.meaningsEn,
+        sentence: updated.sentence,
+        translationVi: updated.translationVi,
+        translationEn: updated.translationEn,
+        translationProvider: updated.translationProvider,
+        grammarNotes: updated.grammarNotes,
+        notes: updated.notes,
+        tags: updated.tags,
+        jlptLevel: updated.jlptLevel,
+        updatedAt: nowIso,
+      });
+    }
+
+    result = updated;
+  });
+
+  return result;
 }
 
 export async function deleteVocabulary(db: YakouDatabase, id: string): Promise<boolean> {

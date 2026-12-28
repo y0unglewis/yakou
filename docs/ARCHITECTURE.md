@@ -4,33 +4,29 @@
 
 Yakou uses a `pnpm` workspaces monorepo with strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `verbatimModuleSyntax`).
 
-Only packages required by Phase 0–1 exist:
+Active packages (Phase 0–3):
 
-- `@yakou/shared-types`: Data models, Zod runtime/import schemas, Phase 2 translation contracts, and localization bundles (`vi` default, `en`, `ja`).
+- `@yakou/shared-types`: Data models, Zod runtime/import schemas, strict sender guard (`sender-guard.ts`), translation contracts, SRS/FSRS/Anki backup schemas (`srs.ts`), and localization bundles (`vi` default, `en`, `ja`).
 - `@yakou/japanese-engine`: Text normalization (NFKC, katakana↔hiragana), rule-based morphological deinflector with POS bitmask chaining, kanji/okurigana furigana alignment, sentence-vs-word classification, and longest-match local tokenizer.
 - `@yakou/dictionary`: FNV-1a sharded lazy loader (`128` gzipped vocab shards + `16` gzipped kanji shards + `128 KiB` Bloom filter `bloom.bin`) with `DecompressionStream('gzip')`, concurrent request deduplication, and bounded LRU cache (`24` vocab / `8` kanji by default). Only `manifest.json` + `bloom.bin` load on initialization.
-- `@yakou/storage`: Dexie IndexedDB layer with explicit `v1 -> v2` migration, normalized duplicate prevention (`headword::hiraganaReading`), CRUD, filtering, and versioned JSON (`schemaVersion: 1`) portability.
+- `@yakou/translation-engine`: Modular Hybrid Translation Engine (`ChromeBuiltInProvider`, `GeminiProvider`, `TranslationOrchestrator`, `TranslationCache`, `QuotaManager`, `RequestDeduplicator`). See [TRANSLATION_ARCHITECTURE.md](TRANSLATION_ARCHITECTURE.md).
+- `@yakou/srs-engine`: Modular local-first FSRS scheduling & Anki interoperability package built on `ts-fsrs` v5.4.2 (MIT license): 7 independent card types, cloze generation, typed answer checking, study queue with subdecks & daily limits, timezone/rollover-aware day keys, 13-field Anki TSV/CSV import/export + Yakou template, and 14-day learning analytics.
+- `@yakou/storage`: Dexie IndexedDB layer with explicit `v1 -> v2 -> v3 -> v4` migrations (`vocabulary`, `settings`, `authorizedOrigins`, `translationCache`, `translationUsage`, `decks`, `srsNotes`, `srsCards`, `reviewLogs`, `studySessions`), normalized duplicate prevention, transactional reviews/undo, and versioned JSON backups.
 - `@yakou/ui`: Shared visual tokens (`Midnight #101C2B`, `Night Blue #243B53`, `Moon Mist #8196AC`, `Moonlight #E9D7AD`, `Ivory #F3EFE6`) and XSS-safe React components (no `dangerouslySetInnerHTML` or `innerHTML`).
 
 ### Planned Future Packages (Not Scaffolded Yet)
 
-- `@yakou/translation`: Chrome Built-in Translator, Gemini BYOK, and Hybrid router (Phase 2).
-- `@yakou/ocr`: Local/offline Japanese OCR for screenshots & manga (Phase 4).
-- `@yakou/fsrs`: Spaced repetition scheduler (Phase 5).
-- `@yakou/reader`: TXT/EPUB parsing and reading progress (Phase 3).
+- `@yakou/reader`: TXT/EPUB parsing and reading progress (Phase 4).
+- `@yakou/ocr`: Local/offline Japanese OCR for screenshots & manga (Phase 5).
 
 ## Extension vs Web Origin Separation
 
 Chrome extensions (`chrome-extension://<id>`) and web apps (`https://...` / `http://localhost:...`) have **isolated browser storage origins**. Their IndexedDB databases are **not** shared.
 
-Transfer between Yakou Extension and Yakou Studio uses the explicit, validated `yakou-vocabulary-export` (`schemaVersion: 1`) JSON bundle.
+Transfer between Yakou Extension and Yakou Studio uses explicit, validated JSON bundles (`yakou-vocabulary-export` v1, `yakou-learning-backup` v1) or Anki-compatible 13-field TSV/CSV exports. All exports strictly exclude settings, translation caches, and API credentials.
 
-## Phase 2 Translation Provider Contracts
+## APKG Interoperability Evaluation (Phase 3)
 
-`packages/shared-types/src/translation.ts` defines:
-
-- `TranslationMode`: `'local-only' | 'built-in' | 'gemini' | 'hybrid'`
-- `TranslationProvider`: `checkAvailability()` and `translate()` contracts
-- `SecretStoragePolicy`: enforces `allowSyncStorage: false`, `allowContentScriptAccess: false`, `allowExport: false`, `requireExplicitConsentBeforeTransfer: true`, `allowAutomaticPaidFallback: false`.
-
-No external translation calls or API key storage are implemented in Phase 1.1. See [TRANSLATION_ARCHITECTURE.md](TRANSLATION_ARCHITECTURE.md) for the Phase 2 design specification.
+- `genanki-js` (v2.1.0) is licensed **AGPL-3.0-or-later**, which is incompatible with proprietary (`UNLICENSED`) Yakou source code.
+- `anki-apkg-export` (v5.0.0, MIT) relies on `sql.js` WASM targeting a legacy Anki 2.0 collection schema and could not be verified against Anki Desktop in this environment.
+- Therefore, native APKG generation is intentionally deferred; Phase 3 prioritizes verified, reliable 13-field Anki TSV/CSV export + import with custom field mapping and a Yakou Midnight/Ivory HTML+CSS card template.

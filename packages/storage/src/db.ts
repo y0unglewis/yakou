@@ -1,5 +1,14 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { AuthorizedOrigin, VocabularyItem, YakouSettings } from '@yakou/shared-types';
+import type {
+  AuthorizedOrigin,
+  SrsCard,
+  SrsDeck,
+  SrsNote,
+  SrsReviewLog,
+  SrsStudySession,
+  VocabularyItem,
+  YakouSettings,
+} from '@yakou/shared-types';
 import type { DailyUsageRecord, TranslationCacheEntry } from '@yakou/translation-engine';
 
 export interface SettingsRow {
@@ -14,6 +23,11 @@ export class YakouDatabase extends Dexie {
   authorizedOrigins!: EntityTable<AuthorizedOrigin, 'origin'>;
   translationCache!: EntityTable<TranslationCacheEntry, 'key'>;
   translationUsage!: EntityTable<DailyUsageRecord, 'dateKey'>;
+  decks!: EntityTable<SrsDeck, 'id'>;
+  srsNotes!: EntityTable<SrsNote, 'id'>;
+  srsCards!: EntityTable<SrsCard, 'id'>;
+  reviewLogs!: EntityTable<SrsReviewLog, 'id'>;
+  studySessions!: EntityTable<SrsStudySession, 'id'>;
 
   constructor(name = 'yakou_local_db') {
     super(name);
@@ -65,6 +79,20 @@ export class YakouDatabase extends Dexie {
       authorizedOrigins: 'origin, enabledAt',
       translationCache: 'key, providerId, createdAt, expiresAt',
       translationUsage: 'dateKey',
+    });
+
+    // Schema v4: adds local-first FSRS decks, notes, cards, review logs & study sessions
+    this.version(4).stores({
+      vocabulary: 'id, &dedupeKey, headword, reading, jlptLevel, *tags, createdAt, updatedAt',
+      settings: 'key',
+      authorizedOrigins: 'origin, enabledAt',
+      translationCache: 'key, providerId, createdAt, expiresAt',
+      translationUsage: 'dateKey',
+      decks: 'id, parentId, name, createdAt',
+      srsNotes: 'id, &dedupeKey, vocabularyId, deckId, jlptLevel, *tags, createdAt, updatedAt',
+      srsCards: 'id, noteId, deckId, cardType, [noteId+cardType], createdAt',
+      reviewLogs: 'id, &reviewEventId, cardId, noteId, deckId, dayKey, reviewedAt',
+      studySessions: 'id, deckId, dayKey, startedAt',
     });
   }
 }

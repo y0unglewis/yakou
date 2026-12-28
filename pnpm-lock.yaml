@@ -254,6 +254,9 @@ importers:
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@yakou/srs-engine':
+        specifier: workspace:*
+        version: link:../../packages/srs-engine
       '@yakou/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -294,6 +297,9 @@ importers:
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@yakou/srs-engine':
+        specifier: workspace:*
+        version: link:../../packages/srs-engine
       '@yakou/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -344,6 +350,21 @@ importers:
         specifier: ^3.24.2
         version: 3.25.76
 
+  packages/srs-engine:
+    dependencies:
+      '@yakou/japanese-engine':
+        specifier: workspace:*
+        version: link:../japanese-engine
+      '@yakou/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      ts-fsrs:
+        specifier: ^5.4.2
+        version: 5.4.2
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+
   packages/storage:
     dependencies:
       '@yakou/japanese-engine':
@@ -352,6 +373,9 @@ importers:
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+      '@yakou/srs-engine':
+        specifier: workspace:*
+        version: link:../srs-engine
       '@yakou/translation-engine':
         specifier: workspace:*
         version: link:../translation-engine
@@ -3196,6 +3220,10 @@ packages:
     engines: {node: '>=18.12'}
     peerDependencies:
       typescript: '>=4.8.4'
+
+  ts-fsrs@5.4.2:
+    resolution: {integrity: sha512-z4qop4pzTcyTzuJ566d9EaX/4bZZzhYfeaPImfVr+xcYT65c5oBgFDijUhCE/D+C78eaolHIhKRZ04/RwF+v2g==}
+    engines: {node: '>=20.0.0'}
 
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
@@ -6174,6 +6202,8 @@ snapshots:
   ts-api-utils@2.5.0(typescript@5.9.3):
     dependencies:
       typescript: 5.9.3
+
+  ts-fsrs@5.4.2: {}
 
   tslib@2.9.1: {}
 

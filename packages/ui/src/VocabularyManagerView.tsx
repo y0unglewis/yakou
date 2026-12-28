@@ -12,6 +12,7 @@ export interface VocabularyManagerViewProps {
   locale: Locale;
   onUpdate: (id: string, patch: UpdateVocabularyInput) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
+  onAddToDeck?: (item: VocabularyItem) => Promise<void> | void;
 }
 
 const JLPT_LEVELS: JlptLevel[] = ['N5', 'N4', 'N3', 'N2', 'N1'];
@@ -21,6 +22,7 @@ export function VocabularyManagerView({
   locale,
   onUpdate,
   onDelete,
+  onAddToDeck,
 }: VocabularyManagerViewProps) {
   const t = getMessages(locale);
   const [search, setSearch] = useState('');
@@ -178,7 +180,17 @@ export function VocabularyManagerView({
                       ))}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {!isEditing && onAddToDeck ? (
+                      <button
+                        type="button"
+                        className="yk-btn yk-btn-sm"
+                        onClick={() => void onAddToDeck(item)}
+                        data-testid="vocab-add-to-deck-btn"
+                      >
+                        {t.addToDeck}
+                      </button>
+                    ) : null}
                     {!isEditing ? (
                       <button
                         type="button"

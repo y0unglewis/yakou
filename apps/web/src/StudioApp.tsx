@@ -1,23 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { ShardedDictionaryEngine } from '@yakou/dictionary';
 import {
+  ANKI_FIELD_NAMES,
   DEFAULT_YAKOU_SETTINGS,
   getMessages,
   type CreateVocabularyInput,
   type DictionaryManifest,
   type Locale,
   type LookupResponse,
+  type SrsCard,
+  type SrsDeck,
+  type SrsNote,
+  type SrsReviewLog,
   type ThemePreference,
   type UpdateVocabularyInput,
   type VocabularyItem,
   type YakouSettings,
 } from '@yakou/shared-types';
 import {
+  APKG_INTEROP_STATUS,
+  buildStudyQueue,
+  exportNotesToDelimited,
+  getYakouAnkiCardTemplate,
+  parseDelimitedNotes,
+} from '@yakou/srs-engine';
+import {
+  addVocabularyToDeck,
   createYakouDatabase,
+  DEFAULT_DECK_ID,
   deleteVocabulary,
+  exportLearningBackup,
   exportVocabularyBundle,
   getSettings,
+  importDelimitedNotesToDeck,
+  importLearningBackup,
   importVocabularyBundle,
+  listDecks,
+  listReviewLogs,
+  listSrsCards,
+  listSrsNotes,
   listVocabulary,
   saveVocabulary,
   updateSettings,
@@ -25,8 +46,9 @@ import {
 } from '@yakou/storage';
 import { DictionaryResultView, VocabularyManagerView, makeCandidateKey } from '@yakou/ui';
 import { TranslateWorkspace } from './TranslateWorkspace.js';
+import { LearnWorkspace } from './LearnWorkspace.js';
 
-type StudioTab = 'dictionary' | 'translate' | 'lexicon' | 'transfer' | 'settings';
+type StudioTab = 'dictionary' | 'translate' | 'learn' | 'lexicon' | 'transfer' | 'settings';
 
 const SAMPLE_QUERIES = ['諦める', '食べませんでした', '相変わらず', '美しくなかった', '夜行'];
 
@@ -71,7 +93,18 @@ export function StudioApp() {
   const [lookingUp, setLookingUp] = useState(false);
 
   const [items, setItems] = useState<VocabularyItem[]>([]);
+  const [decks, setDecks] = useState<SrsDeck[]>([]);
+  const [srsNotes, setSrsNotes] = useState<SrsNote[]>([]);
+  const [srsCards, setSrsCards] = useState<SrsCard[]>([]);
+  const [reviewLogs, setReviewLogs] = useState<SrsReviewLog[]>([]);
+  const [selectedDeckId, setSelectedDeckId] = useState<string>(DEFAULT_DECK_ID);
+  const [focusMode, setFocusMode] = useState(false);
+
   const [importMode, setImportMode] = useState<'skip' | 'overwrite'>('skip');
+  const [delimitedFormat, setDelimitedFormat] = useState<'tsv' | 'csv'>('tsv');
+  const [delimitedRaw, setDelimitedRaw] = useState<string>('');
+  const [detectedHeaders, setDetectedHeaders] = useState<string[]>([]);
+  const [fieldMap, setFieldMap] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -83,9 +116,36 @@ export function StudioApp() {
     [items],
   );
 
+  const totalDueCount = useMemo(() => {
+    const now = new Date();
+    return decks.reduce((sum, d) => {
+      if (d.parentId) return sum;
+      return (
+        sum +
+        buildStudyQueue({
+          cards: srsCards,
+          deck: d,
+          allDecks: decks,
+          reviewLogsToday: reviewLogs,
+          now,
+        }).queue.length
+      );
+    }, 0);
+  }, [decks, srsCards, reviewLogs]);
+
   const refreshLexicon = useCallback(async () => {
-    const list = await listVocabulary(dbRef.current);
+    const [list, deckList, noteList, cardList, logList] = await Promise.all([
+      listVocabulary(dbRef.current),
+      listDecks(dbRef.current),
+      listSrsNotes(dbRef.current),
+      listSrsCards(dbRef.current),
+      listReviewLogs(dbRef.current, { limit: 500 }),
+    ]);
     setItems(list);
+    setDecks(deckList);
+    setSrsNotes(noteList);
+    setSrsCards(cardList);
+    setReviewLogs(logList);
   }, []);
 
   useEffect(() => {
@@ -137,18 +197,132 @@ export function StudioApp() {
     setNotice('Đã lưu cài đặt.');
   };
 
-  const handleExport = async () => {
-    setErrorMsg(null);
-    const bundle = await exportVocabularyBundle(dbRef.current, 'yakou-web');
-    const json = JSON.stringify(bundle, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
+  const downloadBlob = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `yakou-studio-vocab-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExport = async () => {
+    setErrorMsg(null);
+    const bundle = await exportVocabularyBundle(dbRef.current, 'yakou-web');
+    downloadBlob(
+      JSON.stringify(bundle, null, 2),
+      `yakou-studio-vocab-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json',
+    );
     setNotice(`Đã xuất ${bundle.items.length} từ (JSON v1).`);
+  };
+
+  const handleExportLearningBackup = async () => {
+    setErrorMsg(null);
+    const backup = await exportLearningBackup(dbRef.current, 'yakou-web');
+    downloadBlob(
+      JSON.stringify(backup, null, 2),
+      `yakou-learning-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json',
+    );
+    setNotice(
+      `Đã xuất bản sao lưu học tập (${backup.decks.length} bộ thẻ, ${backup.notes.length} ghi chú, ${backup.cards.length} thẻ, ${backup.reviewLogs.length} lượt ôn).`,
+    );
+  };
+
+  const handleImportLearningBackupFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setNotice(null);
+    setErrorMsg(null);
+    const res = await importLearningBackup(dbRef.current, await file.text(), importMode);
+    if (!res.ok) {
+      setErrorMsg(res.errors.join(' | '));
+    } else {
+      await refreshLexicon();
+      setNotice(
+        `Khôi phục học tập thành công: ${res.importedDecks} bộ, ${res.importedNotes} ghi chú, ${res.importedCards} thẻ, ${res.importedLogs} lịch sử.`,
+      );
+    }
+    e.target.value = '';
+  };
+
+  const handleExportAnki = (format: 'tsv' | 'csv') => {
+    setErrorMsg(null);
+    const text = exportNotesToDelimited(srsNotes, format, {
+      includeAnkiHeaders: format === 'tsv',
+      includeNoteId: true,
+    });
+    downloadBlob(
+      text,
+      `yakou-anki-${new Date().toISOString().slice(0, 10)}.${format}`,
+      format === 'tsv' ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8',
+    );
+    setNotice(`Đã xuất ${srsNotes.length} ghi chú ra ${format.toUpperCase()} tương thích Anki (13 trường).`);
+  };
+
+  const handleSelectDelimitedFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    const text = await file.text();
+    const detectedFmt: 'tsv' | 'csv' = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'tsv';
+    setDelimitedFormat(detectedFmt);
+    setDelimitedRaw(text);
+    const preview = parseDelimitedNotes(text, detectedFmt === 'tsv' ? '\t' : ',');
+    setDetectedHeaders(preview.detectedHeaders);
+    const initialMap: Record<string, string> = {};
+    for (const h of preview.detectedHeaders) {
+      initialMap[h] = (ANKI_FIELD_NAMES as readonly string[]).includes(h) || h === 'YakouNoteId' ? h : '__ignore__';
+    }
+    setFieldMap(initialMap);
+    e.target.value = '';
+  };
+
+  const handleConfirmDelimitedImport = async () => {
+    if (!delimitedRaw) return;
+    setErrorMsg(null);
+    const res = await importDelimitedNotesToDeck(
+      dbRef.current,
+      delimitedRaw,
+      delimitedFormat,
+      selectedDeckId,
+      { mode: importMode, fieldMap },
+    );
+    if (!res.ok) {
+      setErrorMsg(res.errors.join(' | '));
+      return;
+    }
+    setDelimitedRaw('');
+    setDetectedHeaders([]);
+    await refreshLexicon();
+    setNotice(
+      `Nhập ${delimitedFormat.toUpperCase()} thành công: +${res.importedNotes} mới, ${res.updatedNotes} cập nhật, ${res.skippedDuplicates} bỏ qua, +${res.createdCards} thẻ.`,
+    );
+  };
+
+  const handleAddSingleToDeck = async (item: VocabularyItem) => {
+    setErrorMsg(null);
+    const res = await addVocabularyToDeck(dbRef.current, [item.id], selectedDeckId);
+    await refreshLexicon();
+    setNotice(
+      `Đã thêm "${item.headword}" vào bộ thẻ (+${res.createdCards} thẻ mới, bỏ qua ${res.skippedIneligible} loại thẻ thiếu dữ liệu).`,
+    );
+  };
+
+  const handleBulkAddToDeck = async () => {
+    if (items.length === 0) return;
+    setErrorMsg(null);
+    const res = await addVocabularyToDeck(
+      dbRef.current,
+      items.map((i) => i.id),
+      selectedDeckId,
+    );
+    await refreshLexicon();
+    setNotice(
+      `Đã thêm hàng loạt: +${res.addedNotes} ghi chú mới, ${res.existingNotes} đã có, +${res.createdCards} thẻ FSRS.`,
+    );
   };
 
   const processImportText = async (text: string) => {
@@ -180,7 +354,7 @@ export function StudioApp() {
   };
 
   return (
-    <div className="yk-root yk-studio-shell" data-theme={theme}>
+    <div className={focusMode ? 'yk-root yk-studio-shell is-focus-mode' : 'yk-root yk-studio-shell'} data-theme={theme}>
       <aside className="yk-studio-nav">
         <div className="yk-studio-brand">
           <div className="yk-studio-brand-mark">
@@ -206,6 +380,15 @@ export function StudioApp() {
             data-testid="nav-translate"
           >
             <span>{t.navTranslate}</span>
+          </button>
+          <button
+            type="button"
+            className={tab === 'learn' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
+            onClick={() => setTab('learn')}
+            data-testid="nav-learn"
+          >
+            <span>{t.navLearn}</span>
+            <span className="yk-badge">{totalDueCount}</span>
           </button>
           <button
             type="button"
@@ -357,6 +540,28 @@ export function StudioApp() {
           />
         ) : null}
 
+        {tab === 'learn' ? (
+          <LearnWorkspace
+            db={dbRef.current}
+            locale={settings.locale}
+            decks={decks}
+            notes={srsNotes}
+            cards={srsCards}
+            reviewLogs={reviewLogs}
+            focusMode={focusMode}
+            onToggleFocusMode={setFocusMode}
+            onRefresh={refreshLexicon}
+            onNotice={(msg) => {
+              setErrorMsg(null);
+              setNotice(msg);
+            }}
+            onError={(msg) => {
+              setNotice(null);
+              setErrorMsg(msg);
+            }}
+          />
+        ) : null}
+
         {tab === 'lexicon' ? (
           <section>
             <header className="yk-studio-page-header">
@@ -368,11 +573,43 @@ export function StudioApp() {
               </p>
             </header>
 
+            <div
+              className="yk-entry-card"
+              style={{ marginBottom: 14, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            >
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="yk-meaning-label">Bộ thẻ đích:</span>
+                <select
+                  className="yk-select"
+                  style={{ width: 'auto' }}
+                  value={selectedDeckId}
+                  onChange={(e) => setSelectedDeckId(e.target.value)}
+                  data-testid="lexicon-deck-select"
+                >
+                  {decks.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="yk-btn yk-btn-primary yk-btn-sm"
+                disabled={items.length === 0}
+                onClick={() => void handleBulkAddToDeck()}
+                data-testid="bulk-add-to-deck-btn"
+              >
+                Thêm tất cả ({items.length}) vào bộ thẻ
+              </button>
+            </div>
+
             <VocabularyManagerView
               items={items}
               locale={settings.locale}
               onUpdate={handleUpdateVocab}
               onDelete={handleDeleteVocab}
+              onAddToDeck={handleAddSingleToDeck}
             />
           </section>
         ) : null}
@@ -426,6 +663,141 @@ export function StudioApp() {
                 >
                   {t.exportJson}
                 </button>
+              </div>
+            </div>
+
+            <div className="yk-entry-card" style={{ gap: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Sao lưu học tập FSRS (JSON v1)</h2>
+              <div className="yk-provenance">
+                Bao gồm bộ thẻ, ghi chú, thẻ FSRS và lịch sử ôn tập. Không bao giờ xuất khóa API hay cài đặt bí mật.
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <button
+                  type="button"
+                  className="yk-btn yk-btn-primary"
+                  onClick={() => void handleExportLearningBackup()}
+                  data-testid="export-learning-backup-btn"
+                >
+                  Xuất sao lưu FSRS (JSON)
+                </button>
+                <label className="yk-btn" style={{ cursor: 'pointer' }}>
+                  Khôi phục sao lưu FSRS (JSON)
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleImportLearningBackupFile(e)}
+                    data-testid="import-learning-backup-input"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="yk-entry-card" style={{ gap: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Tương thích Anki (TSV / CSV &amp; Mẫu thẻ Yakou)</h2>
+              <div className="yk-provenance">
+                13 trường chuẩn: {ANKI_FIELD_NAMES.join(', ')} (+ YakouNoteId để chống trùng lặp).
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="yk-btn yk-btn-primary"
+                  onClick={() => handleExportAnki('tsv')}
+                  data-testid="export-anki-tsv-btn"
+                >
+                  {t.exportTsv}
+                </button>
+                <button
+                  type="button"
+                  className="yk-btn"
+                  onClick={() => handleExportAnki('csv')}
+                  data-testid="export-anki-csv-btn"
+                >
+                  {t.exportCsv}
+                </button>
+                <button
+                  type="button"
+                  className="yk-btn"
+                  onClick={() => {
+                    const tpl = getYakouAnkiCardTemplate();
+                    downloadBlob(
+                      `/* ${tpl.name} */\n\n<!-- FRONT -->\n${tpl.frontHtml}\n\n<!-- BACK -->\n${tpl.backHtml}\n\n/* CSS */\n${tpl.css}\n`,
+                      'yakou-anki-template.txt',
+                      'text/plain;charset=utf-8',
+                    );
+                    setNotice('Đã tải xuống mẫu thẻ HTML/CSS Yakou cho Anki.');
+                  }}
+                >
+                  Tải mẫu thẻ Anki
+                </button>
+                <label className="yk-btn" style={{ cursor: 'pointer' }}>
+                  Nhập TSV / CSV
+                  <input
+                    type="file"
+                    accept=".tsv,.csv,text/tab-separated-values,text/csv"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleSelectDelimitedFile(e)}
+                    data-testid="import-delimited-input"
+                  />
+                </label>
+              </div>
+
+              {detectedHeaders.length > 0 ? (
+                <div className="yk-example-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>Ánh xạ cột ({delimitedFormat.toUpperCase()}) vào bộ thẻ:</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
+                    {detectedHeaders.map((h) => (
+                      <label key={h} style={{ fontSize: 12 }}>
+                        <div>{h}</div>
+                        <select
+                          className="yk-select"
+                          style={{ padding: '4px 6px', fontSize: 12 }}
+                          value={fieldMap[h] ?? '__ignore__'}
+                          onChange={(e) => setFieldMap((prev) => ({ ...prev, [h]: e.target.value }))}
+                        >
+                          <option value="__ignore__">(Bỏ qua)</option>
+                          {ANKI_FIELD_NAMES.map((f) => (
+                            <option key={f} value={f}>{f}</option>
+                          ))}
+                          <option value="YakouNoteId">YakouNoteId</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <select
+                      className="yk-select"
+                      style={{ width: 'auto' }}
+                      value={selectedDeckId}
+                      onChange={(e) => setSelectedDeckId(e.target.value)}
+                    >
+                      {decks.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="yk-btn yk-btn-primary yk-btn-sm"
+                      onClick={() => void handleConfirmDelimitedImport()}
+                    >
+                      Xác nhận nhập
+                    </button>
+                    <button
+                      type="button"
+                      className="yk-btn yk-btn-sm"
+                      onClick={() => {
+                        setDelimitedRaw('');
+                        setDetectedHeaders([]);
+                      }}
+                    >
+                      {t.cancel}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="yk-notice" style={{ fontSize: 12 }}>
+                <strong>Trạng thái APKG:</strong> {APKG_INTEROP_STATUS.reason}
               </div>
             </div>
           </section>
@@ -545,26 +917,26 @@ export function StudioApp() {
                 </div>
                 <div className="yk-entry-card">
                   <strong>Contextual Translation</strong>
-                  <span className="yk-badge" style={{ width: 'fit-content' }}>
-                    Phase 2 · Dự kiến
+                  <span className="yk-badge yk-badge-saved" style={{ width: 'fit-content' }}>
+                    Phase 2.1 · Hoàn tất
                   </span>
                   <div className="yk-provenance">
                     Chrome Built-in Translator, Gemini BYOK và chế độ Hybrid.
                   </div>
                 </div>
                 <div className="yk-entry-card">
-                  <strong>Yakou Reader &amp; Manga</strong>
-                  <span className="yk-badge" style={{ width: 'fit-content' }}>
-                    Phase 3–4 · Dự kiến
+                  <strong>Yakou Learn (FSRS)</strong>
+                  <span className="yk-badge yk-badge-saved" style={{ width: 'fit-content' }}>
+                    Phase 3 · Hoàn tất
                   </span>
-                  <div className="yk-provenance">Đọc TXT/EPUB và nhận diện chữ Nhật (OCR) trên manga.</div>
+                  <div className="yk-provenance">Ôn tập lặp lại ngắt quãng với thuật toán FSRS cục bộ &amp; xuất TSV/CSV Anki.</div>
                 </div>
                 <div className="yk-entry-card">
-                  <strong>Yakou Learn (FSRS)</strong>
+                  <strong>Yakou Reader &amp; Manga</strong>
                   <span className="yk-badge" style={{ width: 'fit-content' }}>
-                    Phase 5 · Dự kiến
+                    Phase 4–5 · Dự kiến
                   </span>
-                  <div className="yk-provenance">Ôn tập lặp lại ngắt quãng với thuật toán FSRS cục bộ.</div>
+                  <div className="yk-provenance">Đọc TXT/EPUB và nhận diện chữ Nhật (OCR) trên manga.</div>
                 </div>
               </div>
             </div>

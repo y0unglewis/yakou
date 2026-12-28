@@ -79,6 +79,21 @@ export interface YakouMessages {
   modeBuiltIn: string;
   modeGemini: string;
   modeHybrid: string;
+  navLearn: string;
+  studyNow: string;
+  showAnswer: string;
+  againLabel: string;
+  hardLabel: string;
+  goodLabel: string;
+  easyLabel: string;
+  undoReview: string;
+  createDeck: string;
+  addToDeck: string;
+  dueLabel: string;
+  newLabel: string;
+  focusModeLabel: string;
+  exportTsv: string;
+  exportCsv: string;
 }
 
 const VI_MESSAGES: YakouMessages = {
@@ -162,6 +177,21 @@ const VI_MESSAGES: YakouMessages = {
   modeBuiltIn: 'Built-in (trên thiết bị)',
   modeGemini: 'Gemini BYOK',
   modeHybrid: 'Hybrid (Gemini + dự phòng Built-in)',
+  navLearn: 'Học FSRS',
+  studyNow: 'Học ngay',
+  showAnswer: 'Hiện đáp án',
+  againLabel: 'Quên',
+  hardLabel: 'Khó',
+  goodLabel: 'Tốt',
+  easyLabel: 'Dễ',
+  undoReview: 'Hoàn tác',
+  createDeck: 'Tạo bộ thẻ',
+  addToDeck: 'Thêm vào bộ thẻ',
+  dueLabel: 'Đến hạn',
+  newLabel: 'Mới',
+  focusModeLabel: 'Tập trung',
+  exportTsv: 'Xuất TSV (Anki)',
+  exportCsv: 'Xuất CSV (Anki)',
 };
 
 const EN_MESSAGES: YakouMessages = {
@@ -245,6 +275,21 @@ const EN_MESSAGES: YakouMessages = {
   modeBuiltIn: 'Built-in (on-device)',
   modeGemini: 'Gemini BYOK',
   modeHybrid: 'Hybrid (Gemini + Built-in fallback)',
+  navLearn: 'Learn (FSRS)',
+  studyNow: 'Study now',
+  showAnswer: 'Show answer',
+  againLabel: 'Again',
+  hardLabel: 'Hard',
+  goodLabel: 'Good',
+  easyLabel: 'Easy',
+  undoReview: 'Undo',
+  createDeck: 'Create deck',
+  addToDeck: 'Add to deck',
+  dueLabel: 'Due',
+  newLabel: 'New',
+  focusModeLabel: 'Focus mode',
+  exportTsv: 'Export TSV (Anki)',
+  exportCsv: 'Export CSV (Anki)',
 };
 
 const JA_MESSAGES: YakouMessages = {
@@ -328,6 +373,21 @@ const JA_MESSAGES: YakouMessages = {
   modeBuiltIn: 'Built-in（端末内）',
   modeGemini: 'Gemini BYOK',
   modeHybrid: 'Hybrid（Gemini + Built-in予備）',
+  navLearn: '学習 (FSRS)',
+  studyNow: '学習する',
+  showAnswer: '答えを見る',
+  againLabel: 'もう一度',
+  hardLabel: '難しい',
+  goodLabel: '良い',
+  easyLabel: '簡単',
+  undoReview: '取り消す',
+  createDeck: 'デッキ作成',
+  addToDeck: 'デッキへ追加',
+  dueLabel: '復習待ち',
+  newLabel: '新規',
+  focusModeLabel: '集中モード',
+  exportTsv: 'TSV出力 (Anki)',
+  exportCsv: 'CSV出力 (Anki)',
 };
 
 export const MESSAGES: Record<Locale, YakouMessages> = {
