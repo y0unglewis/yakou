@@ -1,0 +1,16 @@
+{
+  "name": "Yakou Studio (夜行)",
+  "short_name": "Yakou",
+  "description": "A quiet journey into Japanese. Local-first Japanese immersion platform for Vietnamese learners.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101C2B",
+  "theme_color": "#101C2B",
+  "icons": [
+    {
+      "src": "/icon/128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    }
+  ]
+}

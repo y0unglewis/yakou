@@ -33,6 +33,12 @@ logs/
 .local-data/
 .browser-profile/
 
+# Dictionary raw downloads and compiled shards (reproducible via pnpm dict:fetch / dict:build)
+data/raw/
+data/compiled/
+apps/extension/public/dictionary/
+apps/web/public/dictionary/
+
 # OS and editors
 .DS_Store
 Thumbs.db

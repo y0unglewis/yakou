@@ -1,0 +1,257 @@
+import type { Locale } from './settings.js';
+
+export interface YakouMessages {
+  brandName: string;
+  brandSubtitle: string;
+  tagline: string;
+  navDictionary: string;
+  navLexicon: string;
+  navTransfer: string;
+  navSettings: string;
+  searchPlaceholder: string;
+  searchButton: string;
+  saveWord: string;
+  savedWord: string;
+  savingWord: string;
+  includeSentence: string;
+  includeSource: string;
+  viMeaningLabel: string;
+  viUnavailable: string;
+  viAiReviewedNote: string;
+  enMeaningLabel: string;
+  kanjiBreakdown: string;
+  sinoViLabel: string;
+  deinflectedFrom: string;
+  sentenceNotice: string;
+  sentenceTokensLabel: string;
+  notFoundTitle: string;
+  notFoundBody: string;
+  nonJapaneseHint: string;
+  dictErrorTitle: string;
+  noSavedWords: string;
+  filterAllLevels: string;
+  filterAllTags: string;
+  edit: string;
+  delete: string;
+  cancel: string;
+  saveChanges: string;
+  confirmDelete: string;
+  notesLabel: string;
+  tagsLabel: string;
+  sentenceLabel: string;
+  sourceLabel: string;
+  exportJson: string;
+  importJson: string;
+  importSkipDuplicates: string;
+  importOverwriteDuplicates: string;
+  themeLabel: string;
+  themeDark: string;
+  themeLight: string;
+  themeSystem: string;
+  localeLabel: string;
+  furiganaLabel: string;
+  sinoViToggleLabel: string;
+  englishToggleLabel: string;
+  enableOnTab: string;
+  openManager: string;
+  originSeparationTitle: string;
+  originSeparationBody: string;
+  localOnlyBadge: string;
+  duplicateDetected: string;
+}
+
+const VI_MESSAGES: YakouMessages = {
+  brandName: 'Yakou (夜行)',
+  brandSubtitle: 'Dạ Hành',
+  tagline: 'Hành trình lặng lẽ vào tiếng Nhật.',
+  navDictionary: 'Từ điển cục bộ',
+  navLexicon: 'Kho từ vựng',
+  navTransfer: 'Nhập / Xuất',
+  navSettings: 'Cài đặt',
+  searchPlaceholder: 'Tra từ hoặc câu tiếng Nhật (ví dụ: 食べませんでした, 諦める)...',
+  searchButton: 'Tra cứu',
+  saveWord: 'Lưu từ',
+  savedWord: 'Đã lưu',
+  savingWord: 'Đang lưu...',
+  includeSentence: 'Lưu kèm câu gốc',
+  includeSource: 'Lưu nguồn trang',
+  viMeaningLabel: 'Nghĩa tiếng Việt',
+  viUnavailable: 'Chưa có nghĩa tiếng Việt đã kiểm chứng trong gói dữ liệu hiện tại.',
+  viAiReviewedNote: 'Nguồn: hạt giống N3 đã duyệt bởi AI (chưa kiểm duyệt thủ công).',
+  enMeaningLabel: 'Nghĩa tiếng Anh (JMdict)',
+  kanjiBreakdown: 'Chữ Hán & Âm Hán Việt',
+  sinoViLabel: 'Hán Việt',
+  deinflectedFrom: 'Biến thể từ',
+  sentenceNotice:
+    'Bạn đang chọn một câu. Phase 1 tách từ và tra từ điển cục bộ; dịch câu ngữ cảnh sẽ có ở Phase 2.',
+  sentenceTokensLabel: 'Các từ trong câu',
+  notFoundTitle: 'Không tìm thấy trong từ điển cục bộ',
+  notFoundBody: 'Hãy thử chọn từ ngắn hơn hoặc kiểm tra dạng gốc của từ.',
+  nonJapaneseHint: 'Vui lòng chọn hoặc nhập văn bản tiếng Nhật.',
+  dictErrorTitle: 'Không thể khởi tạo từ điển cục bộ',
+  noSavedWords: 'Chưa có từ vựng nào được lưu.',
+  filterAllLevels: 'Mọi cấp độ',
+  filterAllTags: 'Mọi thẻ',
+  edit: 'Sửa',
+  delete: 'Xóa',
+  cancel: 'Hủy',
+  saveChanges: 'Lưu thay đổi',
+  confirmDelete: 'Xác nhận xóa từ này?',
+  notesLabel: 'Ghi chú',
+  tagsLabel: 'Thẻ (phân tách bằng dấu phẩy)',
+  sentenceLabel: 'Câu ngữ cảnh',
+  sourceLabel: 'Nguồn',
+  exportJson: 'Xuất JSON (v1)',
+  importJson: 'Nhập JSON (v1)',
+  importSkipDuplicates: 'Bỏ qua từ trùng',
+  importOverwriteDuplicates: 'Ghi đè từ trùng',
+  themeLabel: 'Giao diện',
+  themeDark: 'Đêm (Midnight)',
+  themeLight: 'Sáng (Ivory)',
+  themeSystem: 'Theo hệ thống',
+  localeLabel: 'Ngôn ngữ giao diện',
+  furiganaLabel: 'Hiển thị Furigana',
+  sinoViToggleLabel: 'Hiển thị âm Hán Việt',
+  englishToggleLabel: 'Hiển thị nghĩa tiếng Anh',
+  enableOnTab: 'Bật Yakou trên trang này',
+  openManager: 'Mở kho từ vựng & cài đặt',
+  originSeparationTitle: 'Lưu trữ cục bộ tách biệt giữa Extension và Web',
+  originSeparationBody:
+    'Trình duyệt tách biệt IndexedDB theo nguồn (origin). Để đồng bộ kho từ từ Yakou Extension sang Yakou Studio, hãy xuất tệp JSON (phiên bản 1) rồi nhập tại đây.',
+  localOnlyBadge: 'Cục bộ · Ngoại tuyến',
+  duplicateDetected: 'Từ này đã có trong kho.',
+};
+
+const EN_MESSAGES: YakouMessages = {
+  brandName: 'Yakou (夜行)',
+  brandSubtitle: 'Dạ Hành',
+  tagline: 'A quiet journey into Japanese.',
+  navDictionary: 'Local Dictionary',
+  navLexicon: 'Lexicon',
+  navTransfer: 'Import / Export',
+  navSettings: 'Settings',
+  searchPlaceholder: 'Look up Japanese word or sentence (e.g. 食べませんでした, 諦める)...',
+  searchButton: 'Lookup',
+  saveWord: 'Save',
+  savedWord: 'Saved',
+  savingWord: 'Saving...',
+  includeSentence: 'Include sentence',
+  includeSource: 'Include source URL',
+  viMeaningLabel: 'Vietnamese meaning',
+  viUnavailable: 'Verified Vietnamese meaning is not yet available in this local dataset.',
+  viAiReviewedNote: 'Source: AI-reviewed N3 seed (not yet human-reviewed).',
+  enMeaningLabel: 'English meaning (JMdict)',
+  kanjiBreakdown: 'Kanji & Sino-Vietnamese',
+  sinoViLabel: 'Sino-Vi',
+  deinflectedFrom: 'Inflected from',
+  sentenceNotice:
+    'Selection looks like a sentence. Phase 1 tokenizes and looks up words locally; contextual sentence translation arrives in Phase 2.',
+  sentenceTokensLabel: 'Tokens in sentence',
+  notFoundTitle: 'Not found in local dictionary',
+  notFoundBody: 'Try selecting a shorter span or checking the base dictionary form.',
+  nonJapaneseHint: 'Please select or enter Japanese text.',
+  dictErrorTitle: 'Failed to initialize local dictionary',
+  noSavedWords: 'No saved vocabulary yet.',
+  filterAllLevels: 'All levels',
+  filterAllTags: 'All tags',
+  edit: 'Edit',
+  delete: 'Delete',
+  cancel: 'Cancel',
+  saveChanges: 'Save changes',
+  confirmDelete: 'Delete this vocabulary item?',
+  notesLabel: 'Notes',
+  tagsLabel: 'Tags (comma-separated)',
+  sentenceLabel: 'Context sentence',
+  sourceLabel: 'Source',
+  exportJson: 'Export JSON (v1)',
+  importJson: 'Import JSON (v1)',
+  importSkipDuplicates: 'Skip duplicates',
+  importOverwriteDuplicates: 'Overwrite duplicates',
+  themeLabel: 'Theme',
+  themeDark: 'Night (Midnight)',
+  themeLight: 'Day (Ivory)',
+  themeSystem: 'System',
+  localeLabel: 'Interface language',
+  furiganaLabel: 'Show Furigana',
+  sinoViToggleLabel: 'Show Sino-Vietnamese readings',
+  englishToggleLabel: 'Show English meanings',
+  enableOnTab: 'Enable Yakou on this tab',
+  openManager: 'Open Vocabulary & Settings',
+  originSeparationTitle: 'Separate Extension and Web Storage Origins',
+  originSeparationBody:
+    'Browsers isolate IndexedDB per origin. To transfer vocabulary from Yakou Extension to Yakou Studio, export a versioned JSON (v1) bundle and import it here.',
+  localOnlyBadge: 'Local · Offline',
+  duplicateDetected: 'Already saved in your lexicon.',
+};
+
+const JA_MESSAGES: YakouMessages = {
+  brandName: 'Yakou (夜行)',
+  brandSubtitle: 'Dạ Hành',
+  tagline: '静かな日本語の旅。',
+  navDictionary: 'ローカル辞書',
+  navLexicon: '単語帳',
+  navTransfer: 'インポート / エクスポート',
+  navSettings: '設定',
+  searchPlaceholder: '日本語の単語または文を検索（例：食べませんでした、諦める）...',
+  searchButton: '検索',
+  saveWord: '保存',
+  savedWord: '保存済み',
+  savingWord: '保存中...',
+  includeSentence: '例文も保存',
+  includeSource: '出典URLも保存',
+  viMeaningLabel: 'ベトナム語の意味',
+  viUnavailable: 'このローカルデータには確認済みのベトナム語訳がまだありません。',
+  viAiReviewedNote: '出典：AIレビュー済みN3シード（人手レビュー未完了）。',
+  enMeaningLabel: '英語の意味 (JMdict)',
+  kanjiBreakdown: '漢字・漢越読み',
+  sinoViLabel: '漢越',
+  deinflectedFrom: '活用元',
+  sentenceNotice:
+    '文が選択されています。Phase 1はローカル形態素分割と単語検索を行います。文脈翻訳はPhase 2で追加予定です。',
+  sentenceTokensLabel: '文中の単語',
+  notFoundTitle: 'ローカル辞書に見つかりません',
+  notFoundBody: 'より短い範囲を選択するか、辞書形を確認してください。',
+  nonJapaneseHint: '日本語のテキストを選択または入力してください。',
+  dictErrorTitle: 'ローカル辞書を初期化できませんでした',
+  noSavedWords: '保存された単語はまだありません。',
+  filterAllLevels: '全レベル',
+  filterAllTags: '全タグ',
+  edit: '編集',
+  delete: '削除',
+  cancel: 'キャンセル',
+  saveChanges: '変更を保存',
+  confirmDelete: 'この単語を削除しますか？',
+  notesLabel: 'メモ',
+  tagsLabel: 'タグ（カンマ区切り）',
+  sentenceLabel: '例文',
+  sourceLabel: '出典',
+  exportJson: 'JSON出力 (v1)',
+  importJson: 'JSON読込 (v1)',
+  importSkipDuplicates: '重複をスキップ',
+  importOverwriteDuplicates: '重複を上書き',
+  themeLabel: 'テーマ',
+  themeDark: '夜 (Midnight)',
+  themeLight: '昼 (Ivory)',
+  themeSystem: 'システム',
+  localeLabel: '表示言語',
+  furiganaLabel: 'ふりがなを表示',
+  sinoViToggleLabel: '漢越読みを表示',
+  englishToggleLabel: '英語の意味を表示',
+  enableOnTab: 'このページでYakouを有効化',
+  openManager: '単語帳と設定を開く',
+  originSeparationTitle: '拡張機能とWebアプリのストレージ分離',
+  originSeparationBody:
+    'ブラウザはオリジンごとにIndexedDBを分離します。拡張機能からYakou Studioへ移行するには、JSON (v1) を出力してここで読み込んでください。',
+  localOnlyBadge: 'ローカル・オフライン',
+  duplicateDetected: 'すでに単語帳に保存されています。',
+};
+
+export const MESSAGES: Record<Locale, YakouMessages> = {
+  vi: VI_MESSAGES,
+  en: EN_MESSAGES,
+  ja: JA_MESSAGES,
+};
+
+export function getMessages(locale: Locale): YakouMessages {
+  return MESSAGES[locale] ?? VI_MESSAGES;
+}
