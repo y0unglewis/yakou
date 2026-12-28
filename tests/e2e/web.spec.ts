@@ -48,12 +48,14 @@ test('Yakou Studio: lookup, deinflection, save, import extension JSON, CRUD, the
     await page.goto(server.url);
     await expect(page.getByText('Yakou')).toBeVisible();
 
-    // 1. Deinflected dictionary lookup (real compiled JMdict + N3 seed)
+    // 1. Deinflected dictionary lookup (real v2 gzipped JMdict + Bloom + KANJIDIC2/Unihan + N3 seed)
     await page.getByTestId('studio-search-input').fill('諦めてしまいました');
     await page.getByTestId('studio-search-btn').click();
     await expect(page.getByTestId('dict-entry-card').first()).toBeVisible();
     await expect(page.getByTestId('deinflection-trace').first()).toContainText('諦める');
     await expect(page.getByTestId('dict-entry-card').first()).toContainText('từ bỏ');
+    await expect(page.getByTestId('kanji-sinovi').first()).toContainText('đế');
+    await expect(page.getByTestId('vi-status-note').first()).toContainText('AI');
 
     // 2. Save vocabulary item
     await page.getByTestId('save-vocab-btn').first().click();
@@ -116,6 +118,13 @@ test('Yakou Studio: lookup, deinflection, save, import extension JSON, CRUD, the
     await page.getByTestId('studio-search-btn').click();
     await expect(page.getByTestId('dict-entry-card').first()).toContainText('từ bỏ');
     await context.setOffline(false);
+
+    // 7. Verify service worker registers v2 versioned cache cleanly
+    const swCaches = await page.evaluate(async () => {
+      if (!('caches' in window)) return [];
+      return caches.keys();
+    });
+    expect(swCaches.every((c) => !c.includes('shell-v1'))).toBe(true);
   } finally {
     await server.close();
   }

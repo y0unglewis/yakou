@@ -233,7 +233,37 @@ describe('Storage migrations (v1 -> v2)', () => {
     expect(migrated?.tags).toEqual([]);
     expect(migrated?.sinoVi).toEqual([]);
     expect(migrated?.pos).toEqual([]);
-    expect(migrated?.viStatus).toBe('verified');
+    expect(migrated?.viStatus).toBe('human-reviewed');
     v2.close();
+  });
+
+  it('normalizes legacy v1 "verified" viStatus to "human-reviewed" on import', () => {
+    const legacyJson = JSON.stringify({
+      format: 'yakou-vocabulary-export',
+      schemaVersion: 1,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      sourceApp: 'yakou-extension',
+      items: [
+        {
+          id: 'voc_v1_compat',
+          dedupeKey: '夜::よる',
+          headword: '夜',
+          reading: 'よる',
+          meaningsVi: ['ban đêm'],
+          viStatus: 'verified',
+          meaningsEn: ['night'],
+          sinoVi: ['夜:dạ'],
+          pos: ['n'],
+          tags: ['N5'],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    const parsed = validateExportBundle(legacyJson);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.bundle.items[0]?.viStatus).toBe('human-reviewed');
+    }
   });
 });

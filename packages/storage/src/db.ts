@@ -49,7 +49,7 @@ export class YakouDatabase extends Dexie {
             if (!row.viStatus) {
               row.viStatus =
                 Array.isArray(row.meaningsVi) && row.meaningsVi.length > 0
-                  ? 'verified'
+                  ? 'human-reviewed'
                   : 'unavailable';
             }
           });

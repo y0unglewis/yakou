@@ -17,7 +17,9 @@ export const SafeHttpUrlSchema = z
   });
 
 export const JlptLevelSchema = z.enum(['N5', 'N4', 'N3', 'N2', 'N1']);
-export const ViMeaningStatusSchema = z.enum(['verified', 'ai-reviewed', 'unavailable']);
+export const ViMeaningStatusSchema = z
+  .enum(['human-reviewed', 'imported', 'ai-reviewed', 'ai-generated', 'unavailable', 'verified'])
+  .transform((val) => (val === 'verified' ? 'human-reviewed' : val));
 
 export const VocabularySourceContextSchema = z.object({
   url: SafeHttpUrlSchema.optional(),

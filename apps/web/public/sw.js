@@ -1,10 +1,12 @@
-const CACHE_NAME = 'yakou-studio-shell-v1';
+const SHELL_CACHE = 'yakou-shell-v2';
+const DICT_CACHE = 'yakou-dict-v2';
+const ACTIVE_CACHES = new Set([SHELL_CACHE, DICT_CACHE]);
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon/32.png', '/icon/128.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
-      .open(CACHE_NAME)
+      .open(SHELL_CACHE)
       .then((cache) => cache.addAll(SHELL_ASSETS))
       .then(() => self.skipWaiting()),
   );
@@ -15,11 +17,36 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+        Promise.all(keys.filter((k) => !ACTIVE_CACHES.has(k)).map((k) => caches.delete(k))),
       )
       .then(() => self.clients.claim()),
   );
 });
+
+function networkFirst(req, cacheName) {
+  return fetch(req)
+    .then((res) => {
+      if (res.ok && res.type === 'basic') {
+        const clone = res.clone();
+        caches.open(cacheName).then((cache) => cache.put(req, clone));
+      }
+      return res;
+    })
+    .catch(() => caches.match(req));
+}
+
+function cacheFirst(req, cacheName) {
+  return caches.match(req).then((cached) => {
+    if (cached) return cached;
+    return fetch(req).then((res) => {
+      if (res.ok && res.type === 'basic') {
+        const clone = res.clone();
+        caches.open(cacheName).then((cache) => cache.put(req, clone));
+      }
+      return res;
+    });
+  });
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -27,17 +54,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first for dictionary shards & static assets so offline lookup keeps working
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
-        if (res.ok && res.type === 'basic') {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        }
-        return res;
-      });
-    }),
-  );
+  // Network-first for HTML navigations and manifests so updates refresh cleanly
+  if (
+    req.mode === 'navigate' ||
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname === '/dictionary/manifest.json'
+  ) {
+    event.respondWith(
+      networkFirst(req, url.pathname.startsWith('/dictionary/') ? DICT_CACHE : SHELL_CACHE),
+    );
+    return;
+  }
+
+  // Cache-first for dictionary shards, bloom filter, and hashed assets
+  if (url.pathname.startsWith('/dictionary/')) {
+    event.respondWith(cacheFirst(req, DICT_CACHE));
+    return;
+  }
+
+  event.respondWith(cacheFirst(req, SHELL_CACHE));
 });

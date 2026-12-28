@@ -70,6 +70,28 @@ const SOURCES = [
     attribution: 'y0unglewis/japanese-vocabulary-database',
     scope: 'JMdict entry ID & sense ordinal bindings for the 50 N3 seed rows',
   },
+  {
+    id: 'joyo-kanji-shinjitai',
+    dest: 'joyo-kanji.json',
+    url: 'https://raw.githubusercontent.com/new-village/joyo-kanji/main/joyokanji/config/kanji.json',
+    license: 'Apache-2.0',
+    licenseUrl: 'https://github.com/new-village/joyo-kanji/blob/main/LICENSE',
+    attribution: 'new-village/joyo-kanji (derived from Agency for Cultural Affairs Jōyō Kanji table)',
+    scope: 'Shinjitai-Kyūjitai kanji variant mapping for Sino-Vietnamese fallback resolution',
+  },
+  ...Array.from({ length: 29 }, (_, idx) => {
+    const num = String(idx + 1).padStart(2, '0');
+    const pin = 'dcd9aaaa248e179e4b6bb3d462bf961bdd979585';
+    return {
+      id: `jvd-pr4-n3-batch-${num}`,
+      dest: `jvd-pr4/batch-${num}.tsv`,
+      url: `https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/${pin}/enrichment/n3/batch-${num}.tsv`,
+      license: 'CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)',
+      licenseUrl: 'https://github.com/y0unglewis/japanese-vocabulary-database/pull/4',
+      attribution: 'y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)',
+      scope: `N3 enrichment batch ${num} (excludes *.held.tsv and any Irodori/textbook files)`,
+    };
+  }),
 ];
 
 function sha256(buf) {

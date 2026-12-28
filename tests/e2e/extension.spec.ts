@@ -208,6 +208,7 @@ test('Yakou MV3 Overlay (authorized localhost test copy): Shadow DOM lookup, Sin
     await expect(overlayPopover).toBeVisible();
     await expect(overlayPopover).toContainText('諦める');
     await expect(overlayPopover).toContainText('từ bỏ');
+    await expect(overlayPopover).toContainText('đế');
     await expect(overlayPopover).toContainText('ON: テイ, タイ');
 
     // 3. Save 諦める from overlay and verify persistence in options page
@@ -216,7 +217,7 @@ test('Yakou MV3 Overlay (authorized localhost test copy): Shadow DOM lookup, Sin
       'Đã lưu',
     );
 
-    // 4. Select 留学 in the same paragraph -> verify real Unihan kVietnamese reading (留 -> lưu)
+    // 4. Select 留学 in the same paragraph -> verify real Sino-Vietnamese reading (留 -> lưu, 学 -> học)
     await articlePage.evaluate(() => {
       const p = document.getElementById('jp-para')!;
       const textNode = p.firstChild!;
@@ -232,6 +233,7 @@ test('Yakou MV3 Overlay (authorized localhost test copy): Shadow DOM lookup, Sin
     });
     await expect(overlayPopover).toContainText('留学');
     await expect(overlayPopover).toContainText('lưu');
+    await expect(overlayPopover).toContainText('học');
 
     const optionsPage = await context.newPage();
     await optionsPage.goto(`chrome-extension://${extId}/options.html`);

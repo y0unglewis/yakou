@@ -75,9 +75,16 @@ export function DictionaryResultView({
       const meaningsEn = [
         ...new Set(candidate.entry.senses.flatMap((s) => s.meaningsEn).filter(Boolean)),
       ];
-      const hasAiReviewed = candidate.entry.senses.some((s) => s.viStatus === 'ai-reviewed');
-      const hasVerified = candidate.entry.senses.some((s) => s.viStatus === 'verified');
-      const viStatus = hasVerified ? 'verified' : hasAiReviewed ? 'ai-reviewed' : 'unavailable';
+      const statusSet = new Set(candidate.entry.senses.map((s) => s.viStatus));
+      const viStatus = statusSet.has('human-reviewed')
+        ? 'human-reviewed'
+        : statusSet.has('imported')
+          ? 'imported'
+          : statusSet.has('ai-reviewed')
+            ? 'ai-reviewed'
+            : statusSet.has('ai-generated')
+              ? 'ai-generated'
+              : 'unavailable';
 
       const sinoVi = candidate.kanjiDetails.flatMap((k) =>
         k.sinoVi.length > 0 ? [`${k.character}:${k.sinoVi[0]}`] : [],
@@ -245,9 +252,16 @@ export function DictionaryResultView({
                   {sense.meaningsVi.length > 0 ? (
                     <>
                       <div className="yk-meaning-vi">{sense.meaningsVi.join(', ')}</div>
-                      {sense.viStatus === 'ai-reviewed' ? (
-                        <div className="yk-provenance">{t.viAiReviewedNote}</div>
-                      ) : null}
+                      <div className="yk-provenance" data-testid="vi-status-note">
+                        {sense.viStatus === 'human-reviewed'
+                          ? t.viHumanReviewedNote
+                          : sense.viStatus === 'imported'
+                            ? t.viImportedNote
+                            : sense.viStatus === 'ai-reviewed'
+                              ? t.viAiReviewedNote
+                              : t.viAiGeneratedNote}
+                        {sense.viLicense ? ` · ${sense.viLicense}` : ''}
+                      </div>
                     </>
                   ) : (
                     <div className="yk-meaning-missing">{t.viUnavailable}</div>
@@ -287,9 +301,14 @@ export function DictionaryResultView({
                     {cand.kanjiDetails.map((kanji) => (
                       <div className="yk-kanji-tile" key={kanji.character}>
                         <div className="yk-kanji-char yk-jp-serif">{kanji.character}</div>
-                        <div className="yk-kanji-hanviet">
-                          {kanji.sinoVi.length > 0 ? kanji.sinoVi.slice(0, 3).join(' · ') : '—'}
+                        <div className="yk-kanji-hanviet" data-testid="kanji-sinovi">
+                          {kanji.sinoVi.length > 0 ? kanji.sinoVi.join(' · ') : '—'}
                         </div>
+                        {kanji.variants && kanji.variants.length > 0 ? (
+                          <div className="yk-kanji-meta yk-jp">
+                            {t.kanjiVariantLabel}: {kanji.variants.slice(0, 3).join(', ')}
+                          </div>
+                        ) : null}
                         {kanji.onReadings.length > 0 ? (
                           <div className="yk-kanji-meta yk-jp">
                             ON: {kanji.onReadings.slice(0, 2).join(', ')}

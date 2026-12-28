@@ -48,8 +48,15 @@ export function StudioApp() {
         }
         return res.json();
       },
+      loadBinary: async (relPath: string) => {
+        const res = await fetch(`/dictionary/${relPath}`);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading /dictionary/${relPath}`);
+        }
+        return new Uint8Array(await res.arrayBuffer());
+      },
       maxVocabShards: 24,
-      maxKanjiShards: 12,
+      maxKanjiShards: 8,
     }),
   );
 

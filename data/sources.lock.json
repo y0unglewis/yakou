@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-28T06:23:42.479Z",
+  "updatedAt": "2026-12-28T07:57:46.572Z",
   "sources": [
     {
       "id": "jmdict-e",
@@ -11,9 +11,7 @@
       "attribution": "James William BREEN and the Electronic Dictionary Research and Development Group (EDRDG)",
       "scope": "Japanese headwords, kana readings, English glosses, parts of speech, priority flags",
       "bytes": 10651227,
-      "sha256": "e3f4588867ef0513c2564c00c7cc7c960f79ec7d3bda853bff9b369f1a72ac79",
-      "lastModified": "Mon, 28 Dec 2026 03:30:27 GMT",
-      "fetchedAt": "2026-12-28T06:23:32.398Z"
+      "sha256": "e3f4588867ef0513c2564c00c7cc7c960f79ec7d3bda853bff9b369f1a72ac79"
     },
     {
       "id": "kanjidic2",
@@ -24,9 +22,7 @@
       "attribution": "James William BREEN and the Electronic Dictionary Research and Development Group (EDRDG)",
       "scope": "Kanji on/kun readings, English meanings, stroke counts, school grades, newspaper frequency",
       "bytes": 1488573,
-      "sha256": "1fde50a689e7f7e5e976b921b00ce12b7027cb4549159d01d6e5935c02ff6334",
-      "lastModified": "Mon, 28 Dec 2026 03:30:42 GMT",
-      "fetchedAt": "2026-12-28T06:23:34.096Z"
+      "sha256": "1fde50a689e7f7e5e976b921b00ce12b7027cb4549159d01d6e5935c02ff6334"
     },
     {
       "id": "unihan",
@@ -37,9 +33,7 @@
       "attribution": "Unicode Consortium — Unicode Han Database (Unihan)",
       "scope": "kVietnamese Sino-Vietnamese (âm Hán Việt) kanji readings",
       "bytes": 8340649,
-      "sha256": "4c93ea9c1f636451729a840978f1667a53886af37ba854fdcce109721c63d43e",
-      "lastModified": "Wed, 05 Aug 2026 18:11:42 GMT",
-      "fetchedAt": "2026-12-28T06:23:36.998Z"
+      "sha256": "4c93ea9c1f636451729a840978f1667a53886af37ba854fdcce109721c63d43e"
     },
     {
       "id": "openjlpt-meta",
@@ -50,9 +44,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Upstream build metadata for OpenJLPT vocab snapshots",
       "bytes": 951,
-      "sha256": "ff752f50126f25e3f57f503c03f237e36a21c05c4076d52279a827ad66a305a6",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:37.393Z"
+      "sha256": "ff752f50126f25e3f57f503c03f237e36a21c05c4076d52279a827ad66a305a6"
     },
     {
       "id": "openjlpt-n5",
@@ -63,9 +55,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Community-approximated JLPT N5 vocabulary classification (jmdict_id mapping)",
       "bytes": 903547,
-      "sha256": "a8b27f967a39782457076d59bc8b3bfa6096fe7b819a576f7ee1c445f939d502",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:38.807Z"
+      "sha256": "a8b27f967a39782457076d59bc8b3bfa6096fe7b819a576f7ee1c445f939d502"
     },
     {
       "id": "openjlpt-n4",
@@ -76,9 +66,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Community-approximated JLPT N4 vocabulary classification (jmdict_id mapping)",
       "bytes": 836848,
-      "sha256": "406f5184ae55cda1b3ff9d6c46524249b53551a0e4f1280f4fd1219617c7cf7a",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:39.143Z"
+      "sha256": "406f5184ae55cda1b3ff9d6c46524249b53551a0e4f1280f4fd1219617c7cf7a"
     },
     {
       "id": "openjlpt-n3",
@@ -89,9 +77,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Community-approximated JLPT N3 vocabulary classification (jmdict_id mapping)",
       "bytes": 2046328,
-      "sha256": "2323655eeffb63f7561c72f14d9ff73d16c30c4d7c91a5cba466b4abac47f1a9",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:40.878Z"
+      "sha256": "2323655eeffb63f7561c72f14d9ff73d16c30c4d7c91a5cba466b4abac47f1a9"
     },
     {
       "id": "openjlpt-n2",
@@ -102,9 +88,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Community-approximated JLPT N2 vocabulary classification (jmdict_id mapping)",
       "bytes": 1982677,
-      "sha256": "8dcb7321af7dd02ce9413cd6e6beae7e72f83f96d9d1de02b4bb4470ac0ccb3a",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:41.288Z"
+      "sha256": "8dcb7321af7dd02ce9413cd6e6beae7e72f83f96d9d1de02b4bb4470ac0ccb3a"
     },
     {
       "id": "openjlpt-n1",
@@ -115,9 +99,7 @@
       "attribution": "OpenJLPT (Evan Clan), Jonathan Waller / Tanos, EDRDG",
       "scope": "Community-approximated JLPT N1 vocabulary classification (jmdict_id mapping)",
       "bytes": 3233496,
-      "sha256": "352f462f51dcb80811d3d24328ddb54c16166d53b61075e5b6acb8608f116e25",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:41.739Z"
+      "sha256": "352f462f51dcb80811d3d24328ddb54c16166d53b61075e5b6acb8608f116e25"
     },
     {
       "id": "jvd-n3-seed",
@@ -128,9 +110,7 @@
       "attribution": "y0unglewis/japanese-vocabulary-database (AI-reviewed N3 prototype seed)",
       "scope": "50 N3 Vietnamese meanings, usage notes, and original example triples",
       "bytes": 19948,
-      "sha256": "8f6e5625826ec8edf3dec6886549a4ac43f0ff8e5c2b18a82dd9718440c83145",
-      "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:42.053Z"
+      "sha256": "8f6e5625826ec8edf3dec6886549a4ac43f0ff8e5c2b18a82dd9718440c83145"
     },
     {
       "id": "jvd-n3-sense-review",
@@ -141,9 +121,397 @@
       "attribution": "y0unglewis/japanese-vocabulary-database",
       "scope": "JMdict entry ID & sense ordinal bindings for the 50 N3 seed rows",
       "bytes": 9628,
-      "sha256": "99575cb499e71778f814391edde83c5e1acecb26aa28f1923ef3a6419457f384",
+      "sha256": "99575cb499e71778f814391edde83c5e1acecb26aa28f1923ef3a6419457f384"
+    },
+    {
+      "id": "joyo-kanji-shinjitai",
+      "dest": "joyo-kanji.json",
+      "url": "https://raw.githubusercontent.com/new-village/joyo-kanji/main/joyokanji/config/kanji.json",
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/new-village/joyo-kanji/blob/main/LICENSE",
+      "attribution": "new-village/joyo-kanji (derived from Agency for Cultural Affairs Jōyō Kanji table)",
+      "scope": "Shinjitai-Kyūjitai kanji variant mapping for Sino-Vietnamese fallback resolution",
+      "bytes": 5746,
+      "sha256": "360fccb11e66838f6b57b781df247d070aa897b268b62eb6904df33ab8a7153e",
       "lastModified": null,
-      "fetchedAt": "2026-12-28T06:23:42.479Z"
+      "fetchedAt": "2026-12-28T07:57:33.679Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-01",
+      "dest": "jvd-pr4/batch-01.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-01.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 01 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 44764,
+      "sha256": "64f8de5092ca976a236f634fc1d72c719b107fcdd8f5626d64c9bb6fff9ca196",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:34.013Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-02",
+      "dest": "jvd-pr4/batch-02.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-02.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 02 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42882,
+      "sha256": "ad2420764e75e1f9ad6b8a603af117554ffb819c4941962590fdea569d15ba09",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:34.324Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-03",
+      "dest": "jvd-pr4/batch-03.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-03.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 03 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 39178,
+      "sha256": "533bc032fbb0c12babd14ba3ef1ea2b0e36e4051c84075e1da848a41d77bc61e",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:34.774Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-04",
+      "dest": "jvd-pr4/batch-04.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-04.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 04 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 37850,
+      "sha256": "d75e85276ecfd511fb25a8ee1a3e7fdec82f536fd3ad71bf9fa9c37b793c089c",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:35.136Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-05",
+      "dest": "jvd-pr4/batch-05.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-05.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 05 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42343,
+      "sha256": "a43c729027b8c840417a89a235464995eac32f40c9ab082ed8d39cc706f17727",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:35.586Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-06",
+      "dest": "jvd-pr4/batch-06.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-06.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 06 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42517,
+      "sha256": "62505c248b0d73964a6fb1dd172615d2efa4f8c77f309f7b69d2b7f43f4f5863",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:35.961Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-07",
+      "dest": "jvd-pr4/batch-07.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-07.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 07 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 46433,
+      "sha256": "ec12647bcfd893b3e8ee3e097b80ff85eb7c041d5da3bb146ed60b3810397430",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:36.962Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-08",
+      "dest": "jvd-pr4/batch-08.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-08.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 08 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 70752,
+      "sha256": "d3828bb2549e4acedac39b2eb82cee287da62f686a5f6d1cde4739e8f26347ef",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:37.389Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-09",
+      "dest": "jvd-pr4/batch-09.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-09.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 09 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42078,
+      "sha256": "f229c7044966fed0d8839daa663608bc0ba71d158f291125eda8c090955a9547",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:37.685Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-10",
+      "dest": "jvd-pr4/batch-10.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-10.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 10 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42602,
+      "sha256": "66694baf4b6e609daaca7d96b7befd2cb1df70df83aaf37b9e8d75c55b480af4",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:38.280Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-11",
+      "dest": "jvd-pr4/batch-11.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-11.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 11 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42580,
+      "sha256": "42c411002a0b3ecab5bfef010955dd06ad8692e7784737e4261ed7fc2cb90d0f",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:39.068Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-12",
+      "dest": "jvd-pr4/batch-12.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-12.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 12 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42278,
+      "sha256": "ee9dc15ac6788f369636a457733abc7a582374f29e94f41d5a6189427348c630",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:39.920Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-13",
+      "dest": "jvd-pr4/batch-13.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-13.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 13 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 42821,
+      "sha256": "8a859cc02b533f526f5ae38993cd5f67935ff06df4f1452fb1c2a68aa75ca3ba",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:40.277Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-14",
+      "dest": "jvd-pr4/batch-14.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-14.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 14 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 46898,
+      "sha256": "e4eb01aa306ab709ea5c4e2a3a9705802df5cb784161b55ddf6323ecc09aadae",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:40.912Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-15",
+      "dest": "jvd-pr4/batch-15.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-15.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 15 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 46453,
+      "sha256": "d6bc4d773bef1a570fd5f77df1b81139948c12088be788f13fcefd70409d78d6",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:41.220Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-16",
+      "dest": "jvd-pr4/batch-16.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-16.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 16 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 45725,
+      "sha256": "b96aba3bba2a5eff5693e6f97528f1e82555b070eb5d3b8cfca2d0b31cdc2a97",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:41.518Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-17",
+      "dest": "jvd-pr4/batch-17.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-17.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 17 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 46341,
+      "sha256": "694087132c89ce492543f18f51ae576341275eb6d6fcb0e4e52fcf07e6e92cec",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:42.099Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-18",
+      "dest": "jvd-pr4/batch-18.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-18.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 18 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 2235,
+      "sha256": "388e362443e688abd4849dfe1eae2fe51d662dbd162e81db5662d1252047936a",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:42.403Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-19",
+      "dest": "jvd-pr4/batch-19.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-19.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 19 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 9435,
+      "sha256": "1186218e2f7f460fe244436d215ba4edf2087a064f588ff4faa157af2c5faf54",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:43.155Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-20",
+      "dest": "jvd-pr4/batch-20.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-20.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 20 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 5437,
+      "sha256": "be45b80cf6f260025d14af8b970494c85ac1dffc2f04bc1ddc3e3ca363de7974",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:43.554Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-21",
+      "dest": "jvd-pr4/batch-21.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-21.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 21 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 23549,
+      "sha256": "d9eff87c359d4d68db5f9fc153856881bf438118f4075c9641c83b0302c470a7",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:43.861Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-22",
+      "dest": "jvd-pr4/batch-22.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-22.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 22 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 21602,
+      "sha256": "83d4200932f01f4dc7e2d8d0aae5d5a8cb7e24c262c9e5ff8264f732bce397ac",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:44.203Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-23",
+      "dest": "jvd-pr4/batch-23.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-23.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 23 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 19091,
+      "sha256": "a27696977b84d148d8a088a33dd98d2117411bf75fdf00d2dd404e8bdb24cb81",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:44.504Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-24",
+      "dest": "jvd-pr4/batch-24.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-24.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 24 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 15053,
+      "sha256": "ed4eb413f734111e6bf435abee65f4f2d53659edbb8e1621894df7842ebef673",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:44.793Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-25",
+      "dest": "jvd-pr4/batch-25.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-25.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 25 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 145,
+      "sha256": "ce6ba879476128a05d0799638cfe4da896488fa3bbb2474d9b936f9f22a6c2d6",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:45.115Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-26",
+      "dest": "jvd-pr4/batch-26.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-26.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 26 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 12615,
+      "sha256": "31abb890e8b8a0bea0efbcdc33a1a9c496bf1af9257b80c91625789fe9cd6d61",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:45.518Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-27",
+      "dest": "jvd-pr4/batch-27.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-27.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 27 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 145,
+      "sha256": "ce6ba879476128a05d0799638cfe4da896488fa3bbb2474d9b936f9f22a6c2d6",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:45.811Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-28",
+      "dest": "jvd-pr4/batch-28.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-28.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 28 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 22836,
+      "sha256": "7ae6e14cde158665822260e814bf00ce0f14b06ae02541e65860aaa3140455a9",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:46.207Z"
+    },
+    {
+      "id": "jvd-pr4-n3-batch-29",
+      "dest": "jvd-pr4/batch-29.tsv",
+      "url": "https://raw.githubusercontent.com/y0unglewis/japanese-vocabulary-database/dcd9aaaa248e179e4b6bb3d462bf961bdd979585/enrichment/n3/batch-29.tsv",
+      "license": "CC-BY-SA-4.0 (glosses/examples per PR #4 NOTICE.md; open draft, repo code license pending)",
+      "licenseUrl": "https://github.com/y0unglewis/japanese-vocabulary-database/pull/4",
+      "attribution": "y0unglewis/japanese-vocabulary-database PR #4 (N3 Beta.4 AI-generated draft)",
+      "scope": "N3 enrichment batch 29 (excludes *.held.tsv and any Irodori/textbook files)",
+      "bytes": 15387,
+      "sha256": "6e893d5d2596ba003b54a652f8a82486af0afaef0bc1c84ecde50d1a0e32f314",
+      "lastModified": null,
+      "fetchedAt": "2026-12-28T07:57:46.572Z"
     }
   ]
 }

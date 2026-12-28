@@ -90,7 +90,7 @@ export function VocabularyManagerView({
 
     await onUpdate(item.id, {
       meaningsVi,
-      viStatus: meaningsVi.length > 0 ? 'verified' : 'unavailable',
+      viStatus: meaningsVi.length > 0 ? 'human-reviewed' : 'unavailable',
       meaningsEn,
       sentence: draftSentence.trim(),
       notes: draftNotes.trim(),

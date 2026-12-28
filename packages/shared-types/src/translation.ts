@@ -74,3 +74,27 @@ export const DEFAULT_SECRET_STORAGE_POLICY: SecretStoragePolicy = {
   requireExplicitConsentBeforeTransfer: true,
   allowAutomaticPaidFallback: false,
 };
+
+export interface TranslationQuotaConfig {
+  maxRequestsPerDay: number;
+  maxCharactersPerRequest: number;
+  cooldownMs: number;
+}
+
+export interface TranslationCachePolicy {
+  enabled: boolean;
+  ttlDays: number;
+  maxEntries: number;
+}
+
+export const DEFAULT_TRANSLATION_QUOTA: TranslationQuotaConfig = {
+  maxRequestsPerDay: 50,
+  maxCharactersPerRequest: 600,
+  cooldownMs: 1200,
+};
+
+export const DEFAULT_TRANSLATION_CACHE_POLICY: TranslationCachePolicy = {
+  enabled: true,
+  ttlDays: 30,
+  maxEntries: 500,
+};

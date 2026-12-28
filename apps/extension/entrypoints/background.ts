@@ -39,7 +39,15 @@ export default defineBackground(() => {
       }
       return res.json();
     },
-    maxVocabShards: 16,
+    loadBinary: async (relativePath: string) => {
+      const url = chrome.runtime.getURL(`dictionary/${relativePath}`);
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`Failed to load dictionary binary ${relativePath}: HTTP ${res.status}`);
+      }
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    maxVocabShards: 24,
     maxKanjiShards: 8,
   });
 

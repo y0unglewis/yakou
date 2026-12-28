@@ -18,28 +18,41 @@ import {
   normalizeLookupKey,
   tokenizeJapanese,
 } from '@yakou/japanese-engine';
+import { BloomFilter } from './bloom.js';
+import { gunzipJson, hydrateVocabShard } from './codec.js';
 import { BoundedLruCache } from './lru.js';
 import { formatShardPath, getKanjiShardIndex, getVocabShardIndex } from './hash.js';
 
 export interface DictionaryEngineOptions {
   loadJson: (relativePath: string) => Promise<unknown>;
+  loadBinary?: (relativePath: string) => Promise<Uint8Array>;
   maxVocabShards?: number;
   maxKanjiShards?: number;
 }
 
+interface HydratedVocabShard {
+  keys: Record<string, string[]>;
+  entries: Record<string, DictionaryEntry>;
+}
+
 export class ShardedDictionaryEngine {
   private readonly loadJson: (relativePath: string) => Promise<unknown>;
-  private readonly vocabCache: BoundedLruCache<number, VocabShard>;
+  private readonly loadBinary?: (relativePath: string) => Promise<Uint8Array>;
+  private readonly vocabCache: BoundedLruCache<number, HydratedVocabShard>;
   private readonly kanjiCache: BoundedLruCache<number, KanjiShard>;
-  private readonly inflightVocab = new Map<number, Promise<VocabShard>>();
+  private readonly inflightVocab = new Map<number, Promise<HydratedVocabShard>>();
   private readonly inflightKanji = new Map<number, Promise<KanjiShard>>();
   private manifest: DictionaryManifest | null = null;
+  private bloom: BloomFilter | null = null;
   private initPromise: Promise<DictionaryManifest> | null = null;
   private initError: string | null = null;
+  private bloomRejections = 0;
+  private bloomPasses = 0;
 
   constructor(options: DictionaryEngineOptions) {
     this.loadJson = options.loadJson;
-    this.vocabCache = new BoundedLruCache(options.maxVocabShards ?? 16);
+    this.loadBinary = options.loadBinary;
+    this.vocabCache = new BoundedLruCache(options.maxVocabShards ?? 24);
     this.kanjiCache = new BoundedLruCache(options.maxKanjiShards ?? 8);
   }
 
@@ -59,6 +72,17 @@ export class ShardedDictionaryEngine {
         ) {
           throw new Error('Invalid dictionary manifest format.');
         }
+
+        if (raw.bloom && this.loadBinary) {
+          const bits = await this.loadBinary(raw.bloom.file);
+          this.bloom = new BloomFilter(
+            bits,
+            raw.bloom.bitLength,
+            raw.bloom.hashCount,
+            raw.bloom.itemCount,
+          );
+        }
+
         this.manifest = raw;
         return raw;
       } catch (err) {
@@ -80,28 +104,61 @@ export class ShardedDictionaryEngine {
   }
 
   getStats() {
+    const vStats = this.vocabCache.stats();
+    const kStats = this.kanjiCache.stats();
+    const vTotal = vStats.hits + vStats.misses;
+    const kTotal = kStats.hits + kStats.misses;
     return {
       initialized: this.manifest !== null,
       initError: this.initError,
-      vocabCache: this.vocabCache.stats(),
-      kanjiCache: this.kanjiCache.stats(),
+      schemaVersion: this.manifest?.schemaVersion ?? null,
+      compression: this.manifest?.compression ?? 'none',
+      bloomBytes: this.bloom?.byteLength ?? 0,
+      bloomPasses: this.bloomPasses,
+      bloomRejections: this.bloomRejections,
+      vocabCache: {
+        ...vStats,
+        hitRatio: vTotal > 0 ? Number((vStats.hits / vTotal).toFixed(4)) : 0,
+      },
+      kanjiCache: {
+        ...kStats,
+        hitRatio: kTotal > 0 ? Number((kStats.hits / kTotal).toFixed(4)) : 0,
+      },
       counts: this.manifest?.counts ?? null,
     };
   }
 
-  private async getVocabShard(index: number): Promise<VocabShard> {
+  private async readShardJson<T>(relativePath: string, compressed: boolean): Promise<T> {
+    if (compressed) {
+      if (!this.loadBinary) {
+        throw new Error(`loadBinary is required to read compressed shard: ${relativePath}`);
+      }
+      const bytes = await this.loadBinary(relativePath);
+      return (await gunzipJson(bytes)) as T;
+    }
+    return (await this.loadJson(relativePath)) as T;
+  }
+
+  private async getVocabShard(index: number): Promise<HydratedVocabShard> {
     const cached = this.vocabCache.get(index);
     if (cached) return cached;
 
     const inflight = this.inflightVocab.get(index);
     if (inflight) return inflight;
 
+    const manifest = this.manifest!;
+    const compressed = manifest.compression === 'gzip';
+    const relPath = formatShardPath('vocab', index, {
+      shardCount: manifest.shardCount,
+      compression: compressed ? 'gzip' : 'none',
+    });
+
     const promise = (async () => {
       try {
-        const shard = (await this.loadJson(formatShardPath('vocab', index))) as VocabShard;
-        const safeShard: VocabShard = shard ?? { keys: {}, entries: {} };
-        this.vocabCache.set(index, safeShard);
-        return safeShard;
+        const raw = await this.readShardJson<VocabShard>(relPath, compressed);
+        const hydrated = hydrateVocabShard(raw);
+        this.vocabCache.set(index, hydrated);
+        return hydrated;
       } finally {
         this.inflightVocab.delete(index);
       }
@@ -118,9 +175,16 @@ export class ShardedDictionaryEngine {
     const inflight = this.inflightKanji.get(index);
     if (inflight) return inflight;
 
+    const manifest = this.manifest!;
+    const compressed = manifest.compression === 'gzip';
+    const relPath = formatShardPath('kanji', index, {
+      shardCount: manifest.kanjiShardCount,
+      compression: compressed ? 'gzip' : 'none',
+    });
+
     const promise = (async () => {
       try {
-        const shard = (await this.loadJson(formatShardPath('kanji', index))) as KanjiShard;
+        const shard = await this.readShardJson<KanjiShard>(relPath, compressed);
         const safeShard: KanjiShard = shard ?? {};
         this.kanjiCache.set(index, safeShard);
         return safeShard;
@@ -133,10 +197,21 @@ export class ShardedDictionaryEngine {
     return promise;
   }
 
+  private mightContainKey(normKey: string): boolean {
+    if (!this.bloom) return true;
+    const hit = this.bloom.mightContain(normKey);
+    if (hit) this.bloomPasses += 1;
+    else this.bloomRejections += 1;
+    return hit;
+  }
+
   private async lookupExactKey(rawKey: string): Promise<DictionaryEntry[]> {
     const manifest = await this.init();
     const norm = normalizeLookupKey(rawKey);
     if (!norm) return [];
+    // Pre-filter via compact Bloom filter before touching any shard
+    if (!this.mightContainKey(norm)) return [];
+
     const shardIdx = getVocabShardIndex(norm, manifest.shardCount);
     const shard = await this.getVocabShard(shardIdx);
     const ids = shard.keys[norm];
@@ -172,7 +247,6 @@ export class ShardedDictionaryEngine {
       if (entry) {
         results.push(entry);
       } else {
-        // Represent unavailable kanji metadata explicitly rather than fabricating readings
         results.push({
           character: ch,
           sinoVi: [],
@@ -194,7 +268,6 @@ export class ShardedDictionaryEngine {
     const normKey = normalizeLookupKey(normalized);
     if (!normKey) return [];
 
-    // Generate deinflected candidate stems
     const deinflected = deinflect(normKey);
     const bestByEntry = new Map<
       string,
@@ -254,34 +327,52 @@ export class ShardedDictionaryEngine {
 
         const existing = bestByEntry.get(entry.id);
         if (!existing || score > existing.score) {
-          bestByEntry.set(entry.id, {
-            entry,
-            matchType,
-            score,
-            matchedTerm: term,
-            reasons,
-          });
+          bestByEntry.set(entry.id, { entry, matchType, score, matchedTerm: term, reasons });
         }
       }
     };
 
-    // Fetch all unique candidate stems in parallel batches (only touching needed shards)
-    const uniqueStems = [...new Set(deinflected.map((d) => d.term))];
+    // Deduplicate candidate stems and filter through Bloom filter before any shard I/O
+    const uniqueStems = [...new Set(deinflected.map((d) => normalizeLookupKey(d.term)).filter(Boolean))];
+    const survivingStems = uniqueStems.filter((stem) => this.mightContainKey(stem));
+
+    const manifest = this.manifest!;
     const entriesByTerm = new Map<string, DictionaryEntry[]>();
+
+    // Group surviving stems by shard index to deduplicate concurrent shard fetches
+    const stemsByShard = new Map<number, string[]>();
+    for (const stem of survivingStems) {
+      const idx = getVocabShardIndex(stem, manifest.shardCount);
+      const list = stemsByShard.get(idx) ?? [];
+      list.push(stem);
+      stemsByShard.set(idx, list);
+    }
+
     await Promise.all(
-      uniqueStems.map(async (term) => {
-        entriesByTerm.set(term, await this.lookupExactKey(term));
+      [...stemsByShard.entries()].map(async ([shardIdx, stems]) => {
+        const shard = await this.getVocabShard(shardIdx);
+        for (const stem of stems) {
+          const ids = shard.keys[stem];
+          if (!ids || ids.length === 0) continue;
+          const entries: DictionaryEntry[] = [];
+          for (const id of ids) {
+            const entry = shard.entries[id];
+            if (entry) entries.push(entry);
+          }
+          if (entries.length > 0) entriesByTerm.set(stem, entries);
+        }
       }),
     );
 
     for (const d of deinflected) {
-      const entries = entriesByTerm.get(d.term);
+      const stem = normalizeLookupKey(d.term);
+      const entries = entriesByTerm.get(stem);
       if (entries && entries.length > 0) {
         evaluateEntries(entries, d.term, d.reasons, d.rules, false);
       }
     }
 
-    // If nothing matched and prefix fallback is allowed (e.g. trailing particles like 食べるよ)
+    // Prefix fallback when nothing matched (e.g. trailing particles like 食べるよ)
     if (bestByEntry.size === 0 && allowPrefixFallback && normKey.length > 1) {
       const maxLen = Math.min(normKey.length - 1, 10);
       for (let len = maxLen; len >= 1; len--) {
@@ -303,7 +394,6 @@ export class ShardedDictionaryEngine {
       .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
       .slice(0, limit);
 
-    // Fetch kanji details only for returned candidates
     const neededKanji = new Set<string>();
     for (const item of sorted) {
       for (const ch of item.entry.kanji) neededKanji.add(ch);
@@ -387,7 +477,6 @@ export class ShardedDictionaryEngine {
         const matches = await this.findWordCandidates(span, 1, false);
         const top = matches[0];
         if (!top) return null;
-        // Avoid matching single-kana bogus deinflections as full words unless exact
         if (span.length === 1 && top.matchType === 'deinflected') return null;
         return {
           found: true,

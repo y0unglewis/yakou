@@ -1,11 +1,20 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { XMLParser } from 'fast-xml-parser';
 import { unzipSync } from 'fflate';
+import {
+  createEnrichmentIndex,
+  loadEnrichmentFile,
+  normalizeEnrichmentRecord,
+  parseDelimited,
+} from './enrichment-loader.mjs';
 
-const VOCAB_SHARD_COUNT = 64;
+const VOCAB_SHARD_COUNT = 128;
 const KANJI_SHARD_COUNT = 16;
+const BLOOM_BIT_LENGTH = 1 << 20; // 1,048,576 bits = 128 KiB
+const BLOOM_HASH_COUNT = 7;
 
 const RAW_DIR = path.resolve('data/raw');
 const COMPILED_DIR = path.resolve('data/compiled');
@@ -15,15 +24,21 @@ const WEB_DICT_DIR = path.resolve('apps/web/public/dictionary');
 
 const SEED_ONLY = process.argv.includes('--seed-only');
 const WRITE_SEED = process.argv.includes('--write-seed');
+const EXTRA_ENRICHMENT_FILES = [];
+for (let i = 0; i < process.argv.length; i++) {
+  if (process.argv[i] === '--enrichment' && process.argv[i + 1]) {
+    EXTRA_ENRICHMENT_FILES.push(path.resolve(process.argv[i + 1]));
+  }
+}
 
 const JLPT_ORDER = ['N5', 'N4', 'N3', 'N2', 'N1'];
 const KANJI_RE = /[\u3400-\u4dbf\u4e00-\u9faf\uf900-\ufaff々]/g;
 
-// Deterministic FNV-1a hash over UTF-8 bytes — must match packages/dictionary/src/hash.ts
+// Deterministic FNV-1a hashes over UTF-8 bytes — MUST match packages/dictionary/src/hash.ts & bloom.ts
 const utf8Encoder = new TextEncoder();
-function fnv1a32(input) {
+function fnv1a32(input, seed = 0x811c9dc5) {
   const bytes = utf8Encoder.encode(input);
-  let hash = 0x811c9dc5;
+  let hash = seed >>> 0;
   for (let i = 0; i < bytes.length; i++) {
     hash ^= bytes[i];
     hash = Math.imul(hash, 0x01000193);
@@ -39,17 +54,34 @@ function normalizeLookupKey(raw) {
     .replace(/\s+/g, '');
 }
 
-function getVocabShardIndex(key) {
-  return fnv1a32(normalizeLookupKey(key)) % VOCAB_SHARD_COUNT;
+function getVocabShardIndex(key, shardCount = VOCAB_SHARD_COUNT) {
+  return fnv1a32(normalizeLookupKey(key)) % shardCount;
 }
 
-function getKanjiShardIndex(char) {
+function getKanjiShardIndex(char, shardCount = KANJI_SHARD_COUNT) {
   const cp = char.codePointAt(0) ?? 0;
-  return cp % KANJI_SHARD_COUNT;
+  return cp % shardCount;
 }
 
-function pad2(n) {
-  return String(n).padStart(2, '0');
+function padShard(n, shardCount) {
+  return String(n).padStart(shardCount >= 100 ? 3 : 2, '0');
+}
+
+function createBloomFilter(keys) {
+  const bits = new Uint8Array(BLOOM_BIT_LENGTH >>> 3);
+  let itemCount = 0;
+  for (const key of keys) {
+    const norm = normalizeLookupKey(key);
+    if (!norm) continue;
+    const h1 = fnv1a32(norm, 0x811c9dc5);
+    const h2 = (fnv1a32(`${norm}\0`, 0x9e3779b1) | 1) >>> 0;
+    for (let i = 0; i < BLOOM_HASH_COUNT; i++) {
+      const bitIdx = ((h1 + Math.imul(i, h2)) >>> 0) % BLOOM_BIT_LENGTH;
+      bits[bitIdx >>> 3] |= 1 << (bitIdx & 7);
+    }
+    itemCount += 1;
+  }
+  return { bits, itemCount };
 }
 
 function asArray(val) {
@@ -69,144 +101,110 @@ function extractKanjiChars(text) {
   return matches ? [...new Set(matches)] : [];
 }
 
-function parseTsv(content) {
-  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.length > 0);
-  if (lines.length === 0) return [];
-  const headers = lines[0].split('\t');
-  return lines.slice(1).map((line) => {
-    const cols = line.split('\t');
-    const row = {};
-    for (let i = 0; i < headers.length; i++) {
-      row[headers[i]] = cols[i] ?? '';
-    }
-    return row;
-  });
+function normalizeSinoVi(raw) {
+  return raw.normalize('NFC').trim().toLowerCase();
 }
 
-// Map JMdict raw POS descriptions or entity names to concise stable POS codes
-const POS_MAP = new Map([
-  ['noun (common) (futsuumeishi)', 'n'],
-  ['adverbial noun (fukushitekimeishi)', 'n-adv'],
-  ['noun, used as a suffix', 'n-suf'],
-  ['noun, used as a prefix', 'n-pref'],
-  ['noun (temporal) (jisoumeishi)', 'n-t'],
-  ['noun or participle which takes the aux. verb suru', 'vs'],
-  ['suru verb - included', 'vs-i'],
-  ['suru verb - special class', 'vs-s'],
-  ['Ichidan verb', 'v1'],
-  ['Ichidan verb - kureru special class', 'v1-s'],
-  ['Kuru verb - special class', 'vk'],
-  ["Godan verb with 'u' ending", 'v5u'],
-  ["Godan verb with 'u' ending (special class)", 'v5u-s'],
-  ["Godan verb with 'tsu' ending", 'v5t'],
-  ["Godan verb with 'ru' ending", 'v5r'],
-  ["Godan verb with 'ru' ending (irregular verb)", 'v5r-i'],
-  ["Godan verb with 'ku' ending", 'v5k'],
-  ['Godan verb - Iku/Yuku special class', 'v5k-s'],
-  ["Godan verb with 'gu' ending", 'v5g'],
-  ["Godan verb with 'su' ending", 'v5s'],
-  ["Godan verb with 'bu' ending", 'v5b'],
-  ["Godan verb with 'mu' ending", 'v5m'],
-  ["Godan verb with 'nu' ending", 'v5n'],
-  ['Godan verb - -aru special class', 'v5aru'],
-  ['transitive verb', 'vt'],
-  ['intransitive verb', 'vi'],
-  ['adjective (keiyoushi)', 'adj-i'],
-  ['adjective (keiyoushi) - yoi/ii class', 'adj-ix'],
-  ['adjectival nouns or quasi-adjectives (keiyodoshi)', 'adj-na'],
-  ["nouns which may take the genitive case particle 'no'", 'adj-no'],
-  ['pre-noun adjectival (rentaishi)', 'adj-pn'],
-  ['adverb (fukushi)', 'adv'],
-  ["adverb taking the 'to' particle", 'adv-to'],
-  ['conjunction', 'conj'],
-  ['interjection (kandoushi)', 'int'],
-  ['particle', 'prt'],
-  ['pronoun', 'pn'],
-  ['numeric', 'num'],
-  ['counter', 'ctr'],
-  ['expressions (phrases, clauses, etc.)', 'exp'],
-  ['prefix', 'pref'],
-  ['suffix', 'suf'],
-  ['auxiliary verb', 'aux-v'],
-  ['auxiliary adjective', 'aux-adj'],
-  ['auxiliary', 'aux'],
-  ['copula', 'cop'],
-]);
-
-function normalizePosTag(rawTag) {
-  const trimmed = rawTag.trim();
-  if (POS_MAP.has(trimmed)) return POS_MAP.get(trimmed);
-  if (/^(v1|v5|vk|vs|adj-|adv|n|vt|vi|prt|conj|int|pn|exp|ctr|num|pref|suf|aux|cop)/.test(trimmed)) {
-    return trimmed;
+function compactEntry(entry) {
+  const compact = {
+    id: entry.id,
+    headword: entry.headword,
+    reading: entry.reading,
+    pos: entry.pos,
+    senses: entry.senses.map((s) => {
+      const cs = {
+        senseNumber: s.senseNumber,
+        pos: s.pos,
+        meaningsEn: s.meaningsEn,
+      };
+      if (s.meaningsVi && s.meaningsVi.length > 0) cs.meaningsVi = s.meaningsVi;
+      if (s.viStatus && s.viStatus !== 'unavailable') cs.viStatus = s.viStatus;
+      if (s.viProvenance) cs.viProvenance = s.viProvenance;
+      if (s.viLicense) cs.viLicense = s.viLicense;
+      if (s.usageNote) cs.usageNote = s.usageNote;
+      if (s.example) cs.example = s.example;
+      return cs;
+    }),
+  };
+  if (entry.altHeadwords?.length) compact.altHeadwords = entry.altHeadwords;
+  if (entry.altReadings?.length) compact.altReadings = entry.altReadings;
+  if (entry.kanji?.length) compact.kanji = entry.kanji;
+  if (entry.jlptLevel) compact.jlptLevel = entry.jlptLevel;
+  if (entry.isCommon) compact.isCommon = true;
+  if (entry.sources && !(entry.sources.length === 1 && entry.sources[0] === 'JMdict_e')) {
+    compact.sources = entry.sources;
   }
-  return trimmed;
+  return compact;
 }
 
-function loadJvdSeed() {
+function loadVietnameseEnrichments() {
+  const index = createEnrichmentIndex();
+  const loadedFiles = [];
+
+  // 1. PR #4 N3 Beta.4 batches (AI-generated draft glosses & original examples, CC BY-SA 4.0)
+  const pr4Dir = path.join(RAW_DIR, 'jvd-pr4');
+  if (fs.existsSync(pr4Dir)) {
+    const batchFiles = fs
+      .readdirSync(pr4Dir)
+      .filter((f) => /^batch-\d+\.tsv$/.test(f))
+      .sort();
+    for (const file of batchFiles) {
+      const info = loadEnrichmentFile(index, path.join(pr4Dir, file), {
+        jlptLevel: 'N3',
+        reviewStatus: 'ai-generated',
+        license: 'CC-BY-SA-4.0 (PR #4 open draft; repo code license pending)',
+        sourcePrefix: `jvd-pr4-${file.replace('.tsv', '')}`,
+      });
+      loadedFiles.push(info);
+    }
+  }
+
+  // 2. Mainline 50-note AI-reviewed N3 seed (higher precedence than ai-generated)
   const seedTsvPath = path.join(RAW_DIR, 'jvd/ai-reviewed-seed.tsv');
   const reviewTsvPath = path.join(RAW_DIR, 'jvd/sense-review.tsv');
-  if (!fs.existsSync(seedTsvPath) || !fs.existsSync(reviewTsvPath)) {
-    return { byEntryId: new Map(), byExprReading: new Map(), totalRows: 0, matchedBindings: 0 };
-  }
-  const seedRows = parseTsv(fs.readFileSync(seedTsvPath, 'utf8'));
-  const reviewRows = parseTsv(fs.readFileSync(reviewTsvPath, 'utf8'));
-
-  const reviewBySourceRow = new Map();
-  for (const r of reviewRows) {
-    if (r.SourceRow && r.Entry) {
-      reviewBySourceRow.set(r.SourceRow.trim(), {
-        entryId: r.Entry.trim(),
-        senseOrdinal: Number(r.Sense || '1'),
-      });
+  if (fs.existsSync(seedTsvPath) && fs.existsSync(reviewTsvPath)) {
+    const seedRows = parseDelimited(fs.readFileSync(seedTsvPath, 'utf8'), '\t');
+    const reviewRows = parseDelimited(fs.readFileSync(reviewTsvPath, 'utf8'), '\t');
+    const reviewMap = new Map();
+    for (const r of reviewRows) {
+      if (r.SourceRow && r.Entry) {
+        reviewMap.set(r.SourceRow.trim(), {
+          entryId: r.Entry.trim(),
+          senseOrdinal: Number(r.Sense || '1'),
+        });
+      }
     }
-  }
-
-  const byEntryId = new Map();
-  const byExprReading = new Map();
-  let matchedBindings = 0;
-
-  for (const row of seedRows) {
-    const sourceRow = (row.SourceRow || '').trim();
-    const binding = reviewBySourceRow.get(sourceRow);
-    const viMeanings = (row.Vietnamese || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const enMeanings = (row.English || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const rec = {
-      sourceRow,
-      expression: (row.Expression || '').trim(),
-      reading: (row.Reading || '').trim(),
-      pos: (row.POS || '').trim(),
-      verbGroup: (row.VerbGroup || '').trim() || undefined,
-      transitivity: (row.Transitivity || '').trim() || undefined,
-      english: enMeanings,
-      vietnamese: viMeanings,
-      usage: (row.Usage || '').trim() || undefined,
-      contextCue: (row.ContextCue || '').trim() || undefined,
-      exampleJa: (row.ExampleJA || '').trim() || undefined,
-      exampleEn: (row.ExampleEN || '').trim() || undefined,
-      exampleVi: (row.ExampleVI || '').trim() || undefined,
-      entryId: binding?.entryId,
-      senseOrdinal: binding?.senseOrdinal,
-      provenance: `japanese-vocabulary-database:${sourceRow}`,
-    };
-
-    if (binding?.entryId) {
-      matchedBindings += 1;
-      const list = byEntryId.get(binding.entryId) ?? [];
-      list.push(rec);
-      byEntryId.set(binding.entryId, list);
+    let added = 0;
+    for (const row of seedRows) {
+      const src = (row.SourceRow || '').trim();
+      const binding = reviewMap.get(src);
+      const rec = normalizeEnrichmentRecord(
+        {
+          ...row,
+          jmdictId: binding?.entryId,
+          senseOrdinal: binding?.senseOrdinal,
+        },
+        {
+          jlptLevel: 'N3',
+          reviewStatus: 'ai-reviewed',
+          license: 'Owner repo (license pending); JMdict bindings CC-BY-SA-4.0',
+          sourcePrefix: 'jvd-seed',
+        },
+      );
+      if (index.add(rec)) added += 1;
     }
-    const key = `${rec.expression}|${rec.reading}`;
-    byExprReading.set(key, rec);
+    loadedFiles.push({ file: seedTsvPath, rowsRead: seedRows.length, admittedOrUpgraded: added });
   }
 
-  return { byEntryId, byExprReading, totalRows: seedRows.length, matchedBindings };
+  // 3. Optional user-supplied compatible TSV/CSV/JSON enrichment files
+  for (const extraPath of EXTRA_ENRICHMENT_FILES) {
+    if (!fs.existsSync(extraPath)) {
+      throw new Error(`--enrichment file not found: ${extraPath}`);
+    }
+    loadedFiles.push(loadEnrichmentFile(index, extraPath));
+  }
+
+  return { index, loadedFiles };
 }
 
 function loadOpenJlpt() {
@@ -245,44 +243,79 @@ function loadOpenJlpt() {
   return { byJmdictId, stats };
 }
 
-function parseUnihanReadings() {
+function parseUnihan() {
   const zipPath = path.join(RAW_DIR, 'Unihan.zip');
-  if (!fs.existsSync(zipPath)) return { kVietnamese: new Map(), count: 0 };
+  if (!fs.existsSync(zipPath)) {
+    return { kVietnamese: new Map(), variants: new Map() };
+  }
   const zipBytes = fs.readFileSync(zipPath);
   const files = unzipSync(new Uint8Array(zipBytes), {
-    filter: (file) => file.name.endsWith('Unihan_Readings.txt'),
+    filter: (file) =>
+      file.name.endsWith('Unihan_Readings.txt') || file.name.endsWith('Unihan_Variants.txt'),
   });
-  const targetName = Object.keys(files)[0];
-  if (!targetName) return { kVietnamese: new Map(), count: 0 };
-  const text = new TextDecoder('utf-8').decode(files[targetName]);
 
   const kVietnamese = new Map();
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.startsWith('#')) continue;
-    const tab1 = line.indexOf('\t');
-    if (tab1 === -1) continue;
-    const tab2 = line.indexOf('\t', tab1 + 1);
-    if (tab2 === -1) continue;
-    const field = line.slice(tab1 + 1, tab2);
-    if (field !== 'kVietnamese') continue;
-    const codePointHex = line.slice(0, tab1).replace(/^U\+/i, '');
-    const cp = parseInt(codePointHex, 16);
-    if (!Number.isFinite(cp)) continue;
-    const ch = String.fromCodePoint(cp);
-    const readings = line
-      .slice(tab2 + 1)
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    if (readings.length > 0) {
-      kVietnamese.set(ch, readings);
+  const readingsKey = Object.keys(files).find((k) => k.endsWith('Unihan_Readings.txt'));
+  if (readingsKey) {
+    const text = new TextDecoder('utf-8').decode(files[readingsKey]);
+    for (const line of text.split(/\r?\n/)) {
+      if (!line || line.startsWith('#')) continue;
+      const parts = line.split('\t');
+      if (parts[1] !== 'kVietnamese' || !parts[2]) continue;
+      const cp = parseInt(parts[0].replace(/^U\+/i, ''), 16);
+      if (!Number.isFinite(cp)) continue;
+      const ch = String.fromCodePoint(cp);
+      const readings = parts[2]
+        .trim()
+        .split(/\s+/)
+        .map(normalizeSinoVi)
+        .filter(Boolean);
+      if (readings.length > 0) kVietnamese.set(ch, [...new Set(readings)]);
     }
   }
 
-  return { kVietnamese, count: kVietnamese.size };
+  // Extract kTraditionalVariant and kZVariant for safe Shinjitai/Traditional lookup
+  const variants = new Map();
+  const variantsKey = Object.keys(files).find((k) => k.endsWith('Unihan_Variants.txt'));
+  if (variantsKey) {
+    const text = new TextDecoder('utf-8').decode(files[variantsKey]);
+    for (const line of text.split(/\r?\n/)) {
+      if (!line || line.startsWith('#')) continue;
+      const parts = line.split('\t');
+      if (!parts[2] || (parts[1] !== 'kTraditionalVariant' && parts[1] !== 'kZVariant')) continue;
+      const srcCp = parseInt(parts[0].replace(/^U\+/i, ''), 16);
+      if (!Number.isFinite(srcCp)) continue;
+      const srcChar = String.fromCodePoint(srcCp);
+      const list = variants.get(srcChar) ?? [];
+      for (const tok of parts[2].split(/\s+/)) {
+        const m = tok.match(/^U\+([0-9A-F]+)/i);
+        if (!m) continue;
+        const dstChar = String.fromCodePoint(parseInt(m[1], 16));
+        if (dstChar !== srcChar && !list.includes(dstChar)) list.push(dstChar);
+      }
+      if (list.length > 0) variants.set(srcChar, list);
+    }
+  }
+
+  return { kVietnamese, variants };
 }
 
-function parseKanjidic2(kVietnameseMap) {
+function loadJoyoVariants() {
+  const joyoPath = path.join(RAW_DIR, 'joyo-kanji.json');
+  const shinjitaiToKyujitai = new Map();
+  if (!fs.existsSync(joyoPath)) return shinjitaiToKyujitai;
+  // joyo-kanji.json maps kyūjitai -> shinjitai
+  const raw = JSON.parse(fs.readFileSync(joyoPath, 'utf8'));
+  for (const [oldForm, newForm] of Object.entries(raw)) {
+    if (!oldForm || !newForm || oldForm === newForm) continue;
+    const list = shinjitaiToKyujitai.get(newForm) ?? [];
+    if (!list.includes(oldForm)) list.push(oldForm);
+    shinjitaiToKyujitai.set(newForm, list);
+  }
+  return shinjitaiToKyujitai;
+}
+
+function parseKanjidic2(unihan, joyoMap) {
   const gzPath = path.join(RAW_DIR, 'kanjidic2.xml.gz');
   const xml = zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8');
   const parser = new XMLParser({
@@ -296,8 +329,9 @@ function parseKanjidic2(kVietnameseMap) {
   const parsed = parser.parse(xml);
   const characters = asArray(parsed?.kanjidic2?.character);
 
-  const kanjiEntries = {};
-  let withSinoVi = 0;
+  // Pass 1: extract KANJIDIC2 base metadata including r_type="vietnam"
+  const rawEntries = new Map();
+  const directKanjidicVi = new Map();
 
   for (const chObj of characters) {
     const literal = textOf(chObj.literal);
@@ -311,6 +345,7 @@ function parseKanjidic2(kVietnameseMap) {
 
     const onReadings = [];
     const kunReadings = [];
+    const vietnamReadings = [];
     const meaningsEn = [];
 
     for (const group of asArray(chObj.reading_meaning?.rmgroup)) {
@@ -320,6 +355,7 @@ function parseKanjidic2(kVietnameseMap) {
         if (!val) continue;
         if (type === 'ja_on') onReadings.push(val);
         else if (type === 'ja_kun') kunReadings.push(val);
+        else if (type === 'vietnam') vietnamReadings.push(normalizeSinoVi(val));
       }
       for (const m of asArray(group.meaning)) {
         if (typeof m === 'string') {
@@ -331,18 +367,84 @@ function parseKanjidic2(kVietnameseMap) {
       }
     }
 
-    const sinoVi = kVietnameseMap.get(literal) ?? [];
-    if (sinoVi.length > 0) withSinoVi += 1;
+    const dedupedViet = [...new Set(vietnamReadings.filter(Boolean))];
+    if (dedupedViet.length > 0) directKanjidicVi.set(literal, dedupedViet);
 
-    kanjiEntries[literal] = {
+    rawEntries.set(literal, {
       character: literal,
-      sinoVi,
       onReadings,
       kunReadings,
       meaningsEn,
       ...(Number.isFinite(strokeCount) ? { strokeCount } : {}),
       ...(Number.isFinite(grade) ? { grade } : {}),
       ...(Number.isFinite(frequency) ? { frequency } : {}),
+    });
+  }
+
+  // Pass 2: merge Sino-Vietnamese strictly preserving provenance & keeping readings distinct from ON/KUN
+  const kanjiEntries = {};
+  const bySource = {
+    kanjidic2: 0,
+    'unihan-direct': 0,
+    'unihan-variant': 0,
+    'joyo-variant': 0,
+  };
+  let withSinoVi = 0;
+
+  for (const [literal, base] of rawEntries.entries()) {
+    const sinoVi = [];
+    const sinoViSources = [];
+    const addReading = (reading, source) => {
+      const norm = normalizeSinoVi(reading);
+      if (!norm) return;
+      if (!sinoVi.includes(norm)) sinoVi.push(norm);
+      if (!sinoViSources.includes(source)) sinoViSources.push(source);
+    };
+
+    // Priority 1: KANJIDIC2 r_type="vietnam"
+    const kd = directKanjidicVi.get(literal);
+    if (kd) {
+      for (const r of kd) addReading(r, 'kanjidic2');
+    }
+
+    // Priority 2: Unihan direct kVietnamese
+    const ud = unihan.kVietnamese.get(literal);
+    if (ud) {
+      for (const r of ud) addReading(r, 'unihan-direct');
+    }
+
+    const joyoVars = joyoMap.get(literal) ?? [];
+    const unihanVars = unihan.variants.get(literal) ?? [];
+    const allVariants = [...new Set([...joyoVars, ...unihanVars])];
+
+    // Priority 3: Only if still empty, check Jōyō Kyūjitai variants then Unihan Traditional/Z variants
+    if (sinoVi.length === 0) {
+      for (const v of joyoVars) {
+        const vr = directKanjidicVi.get(v) ?? unihan.kVietnamese.get(v);
+        if (vr) {
+          for (const r of vr) addReading(r, 'joyo-variant');
+        }
+      }
+    }
+    if (sinoVi.length === 0) {
+      for (const v of unihanVars) {
+        const vr = directKanjidicVi.get(v) ?? unihan.kVietnamese.get(v);
+        if (vr) {
+          for (const r of vr) addReading(r, 'unihan-variant');
+        }
+      }
+    }
+
+    if (sinoVi.length > 0) {
+      withSinoVi += 1;
+      for (const src of sinoViSources) bySource[src] += 1;
+    }
+
+    kanjiEntries[literal] = {
+      ...base,
+      sinoVi,
+      ...(sinoViSources.length > 0 ? { sinoViSources } : {}),
+      ...(allVariants.length > 0 ? { variants: allVariants } : {}),
     };
   }
 
@@ -351,27 +453,19 @@ function parseKanjidic2(kVietnameseMap) {
     stats: {
       totalKanji: Object.keys(kanjiEntries).length,
       withSinoVi,
-      unihanKVietnameseEntries: kVietnameseMap.size,
+      kanjidic2Direct: directKanjidicVi.size,
+      unihanKVietnameseEntries: unihan.kVietnamese.size,
+      joyoVariantPairs: joyoMap.size,
+      bySource,
     },
   };
 }
 
-function parseJMdict(openJlpt, jvdSeed) {
+function parseJMdict(openJlpt, enrichmentIndex) {
   const gzPath = path.join(RAW_DIR, 'JMdict_e.gz');
   const xml = zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8');
+  const enrichmentEntryIds = enrichmentIndex.getEntryIds();
 
-  // Extract entity definitions from DOCTYPE so we get clean short POS codes directly (e.g., &v1; -> v1)
-  const doctypeMatch = xml.match(/<!DOCTYPE\s+JMdict\s*\[([\s\S]*?)\]>/);
-  const entityToShortPos = new Map();
-  if (doctypeMatch) {
-    const entityRe = /<!ENTITY\s+([a-zA-Z0-9_-]+)\s+"([^"]*)">/g;
-    let m;
-    while ((m = entityRe.exec(doctypeMatch[1])) !== null) {
-      entityToShortPos.set(m[1], m[2]);
-    }
-  }
-
-  // Parse entries in chunks without expanding huge full-file DOM
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
@@ -386,17 +480,20 @@ function parseJMdict(openJlpt, jvdSeed) {
   const stats = {
     jmdictEntriesScanned: 0,
     admittedEntries: 0,
-    admittedByReason: {
-      priority: 0,
-      openJlpt: 0,
-      jvdSeed: 0,
-    },
+    admittedByReason: { priority: 0, openJlpt: 0, enrichment: 0 },
     withViMeanings: 0,
     withoutViMeanings: 0,
+    sensesWithVi: 0,
+    viByStatus: {
+      'human-reviewed': 0,
+      imported: 0,
+      'ai-reviewed': 0,
+      'ai-generated': 0,
+      unavailable: 0,
+    },
     withEnMeanings: 0,
     jlptBreakdown: { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, unclassified: 0 },
-    posCounts: {},
-    jvdSeedMatched: 0,
+    jlptWithVi: { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, unclassified: 0 },
     duplicatesSkipped: 0,
   };
 
@@ -404,7 +501,6 @@ function parseJMdict(openJlpt, jvdSeed) {
   const entryRe = /<entry>([\s\S]*?)<\/entry>/g;
   let match;
 
-  // Decode standard XML entities and resolve POS entity names to short codes
   const decodeGloss = (s) =>
     s
       .replace(/&amp;/g, '&')
@@ -422,10 +518,10 @@ function parseJMdict(openJlpt, jvdSeed) {
     if (!entSeq) continue;
 
     const jlptInfo = openJlpt.byJmdictId.get(entSeq);
-    const seedRecs = jvdSeed.byEntryId.get(entSeq);
+    const hasEnrichment = enrichmentEntryIds.has(entSeq);
     const hasPri = rawEntry.includes('<ke_pri>') || rawEntry.includes('<re_pri>');
 
-    if (!hasPri && !jlptInfo && !seedRecs) continue;
+    if (!hasPri && !jlptInfo && !hasEnrichment) continue;
 
     if (seenIds.has(entSeq)) {
       stats.duplicatesSkipped += 1;
@@ -433,8 +529,7 @@ function parseJMdict(openJlpt, jvdSeed) {
     }
     seenIds.add(entSeq);
 
-    // Track admission reason
-    if (seedRecs) stats.admittedByReason.jvdSeed += 1;
+    if (hasEnrichment) stats.admittedByReason.enrichment += 1;
     else if (jlptInfo) stats.admittedByReason.openJlpt += 1;
     else if (hasPri) stats.admittedByReason.priority += 1;
 
@@ -443,7 +538,6 @@ function parseJMdict(openJlpt, jvdSeed) {
 
     const kEles = asArray(parsedEntry.k_ele);
     const rEles = asArray(parsedEntry.r_ele);
-
     const headwords = kEles.map((k) => decodeGloss(textOf(k.keb))).filter(Boolean);
     const readings = rEles.map((r) => decodeGloss(textOf(r.reb))).filter(Boolean);
     const primaryHeadword = headwords[0] ?? readings[0] ?? '';
@@ -451,8 +545,16 @@ function parseJMdict(openJlpt, jvdSeed) {
     if (!primaryHeadword) continue;
 
     const isCommon =
-      kEles.some((k) => asArray(k.ke_pri).some((p) => /^(news1|ichi1|spec1|spec2|gai1|nf0[1-9]|nf1[0-9]|nf20)$/.test(textOf(p)))) ||
-      rEles.some((r) => asArray(r.re_pri).some((p) => /^(news1|ichi1|spec1|spec2|gai1|nf0[1-9]|nf1[0-9]|nf20)$/.test(textOf(p))));
+      kEles.some((k) =>
+        asArray(k.ke_pri).some((p) =>
+          /^(news1|ichi1|spec1|spec2|gai1|nf0[1-9]|nf1[0-9]|nf20)$/.test(textOf(p)),
+        ),
+      ) ||
+      rEles.some((r) =>
+        asArray(r.re_pri).some((p) =>
+          /^(news1|ichi1|spec1|spec2|gai1|nf0[1-9]|nf1[0-9]|nf20)$/.test(textOf(p)),
+        ),
+      );
 
     const rawSenses = asArray(parsedEntry.sense);
     const senses = [];
@@ -460,19 +562,19 @@ function parseJMdict(openJlpt, jvdSeed) {
     let prevPos = [];
     let hasVi = false;
     let hasEn = false;
+    let bestViStatus = 'unavailable';
+    const viSources = new Set();
 
     for (let sIdx = 0; sIdx < rawSenses.length; sIdx++) {
       const s = rawSenses[sIdx];
       const senseNum = sIdx + 1;
 
-      // Resolve POS entities (e.g. "&v1;" -> "v1")
       const rawPos = asArray(s.pos)
         .map((p) => textOf(p).trim())
         .filter(Boolean)
         .map((p) => {
           const entMatch = p.match(/^&([a-zA-Z0-9_-]+);$/);
-          if (entMatch) return entMatch[1];
-          return normalizePosTag(p);
+          return entMatch ? entMatch[1] : p;
         });
 
       const pos = rawPos.length > 0 ? rawPos : prevPos;
@@ -483,29 +585,32 @@ function parseJMdict(openJlpt, jvdSeed) {
         .filter((g) => typeof g === 'string' || !g['@_xml:lang'] || g['@_xml:lang'] === 'eng')
         .map((g) => decodeGloss(textOf(g)))
         .filter(Boolean);
-
       if (enGlosses.length > 0) hasEn = true;
 
-      // Match JVD Vietnamese seed strictly by entryId + sense ordinal (never fabricate!)
-      const matchedSeed = seedRecs?.find((rec) => rec.senseOrdinal === senseNum);
+      const matched =
+        enrichmentIndex.getForEntrySense(entSeq, senseNum) ??
+        (senseNum === 1 ? enrichmentIndex.getByExprReading(primaryHeadword, primaryReading) : undefined);
+
       let meaningsVi = [];
       let viStatus = 'unavailable';
       let viProvenance;
+      let viLicense;
       let usageNote;
-      let exampleJa;
-      let exampleEn;
-      let exampleVi;
+      let example;
 
-      if (matchedSeed && matchedSeed.vietnamese.length > 0) {
-        meaningsVi = matchedSeed.vietnamese;
-        viStatus = 'ai-reviewed';
-        viProvenance = matchedSeed.provenance;
-        usageNote = matchedSeed.usage;
-        exampleJa = matchedSeed.exampleJa;
-        exampleEn = matchedSeed.exampleEn;
-        exampleVi = matchedSeed.exampleVi;
+      if (matched && matched.meaningsVi.length > 0) {
+        meaningsVi = matched.meaningsVi;
+        viStatus = matched.reviewStatus;
+        viProvenance = matched.source;
+        viLicense = matched.license;
+        usageNote = matched.usageNote;
+        example = matched.example;
         hasVi = true;
-        stats.jvdSeedMatched += 1;
+        stats.sensesWithVi += 1;
+        viSources.add(matched.source.startsWith('jvd-pr4') ? 'japanese-vocabulary-database-pr4' : matched.source.split(':')[0]);
+        if (bestViStatus === 'unavailable' || viStatus === 'ai-reviewed' || viStatus === 'human-reviewed') {
+          bestViStatus = viStatus;
+        }
       }
 
       if (enGlosses.length > 0 || meaningsVi.length > 0) {
@@ -516,31 +621,34 @@ function parseJMdict(openJlpt, jvdSeed) {
           meaningsVi,
           viStatus,
           ...(viProvenance ? { viProvenance } : {}),
+          ...(viLicense ? { viLicense } : {}),
           ...(usageNote ? { usageNote } : {}),
-          ...(exampleJa ? { example: { ja: exampleJa, en: exampleEn ?? '', vi: exampleVi ?? '' } } : {}),
+          ...(example ? { example } : {}),
         });
       }
     }
 
     if (senses.length === 0) continue;
 
-    // Attach JLPT level; seed entries are N3 estimates if unclassified by OpenJLPT
-    const jlptLevel = jlptInfo?.level ?? (seedRecs ? 'N3' : undefined);
-    if (jlptLevel) stats.jlptBreakdown[jlptLevel] += 1;
-    else stats.jlptBreakdown.unclassified += 1;
+    // Assign JLPT from OpenJLPT, or from matched enrichment record if OpenJLPT omitted it
+    const enrichedSenses = hasEnrichment ? enrichmentIndex.getSensesForEntry(entSeq) : [];
+    const jlptLevel = jlptInfo?.level ?? enrichedSenses.find((r) => r.jlptLevel)?.jlptLevel;
+    const jlptBucket = jlptLevel ?? 'unclassified';
 
-    if (hasVi) stats.withViMeanings += 1;
-    else stats.withoutViMeanings += 1;
-    if (hasEn) stats.withEnMeanings += 1;
-
-    const posList = [...entryPosSet];
-    for (const p of posList) {
-      stats.posCounts[p] = (stats.posCounts[p] ?? 0) + 1;
+    stats.jlptBreakdown[jlptBucket] += 1;
+    if (hasVi) {
+      stats.withViMeanings += 1;
+      stats.jlptWithVi[jlptBucket] += 1;
+      stats.viByStatus[bestViStatus] += 1;
+    } else {
+      stats.withoutViMeanings += 1;
+      stats.viByStatus.unavailable += 1;
     }
+    if (hasEn) stats.withEnMeanings += 1;
 
     const sources = ['JMdict_e'];
     if (jlptInfo) sources.push('OpenJLPT');
-    if (hasVi) sources.push('japanese-vocabulary-database');
+    for (const src of viSources) sources.push(src);
 
     vocabEntries.push({
       id: `jm:${entSeq}`,
@@ -549,7 +657,7 @@ function parseJMdict(openJlpt, jvdSeed) {
       altHeadwords: headwords.slice(1, 5),
       altReadings: readings.slice(1, 5),
       kanji: extractKanjiChars(headwords.join('')),
-      pos: posList,
+      pos: [...entryPosSet],
       ...(jlptLevel ? { jlptLevel } : {}),
       isCommon,
       senses,
@@ -558,31 +666,37 @@ function parseJMdict(openJlpt, jvdSeed) {
     stats.admittedEntries += 1;
   }
 
-  return { vocabEntries, stats, posDescriptions: Object.fromEntries(entityToShortPos) };
+  return { vocabEntries, stats };
 }
 
 function writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditReport) {
-  // Clean compiled output
   fs.rmSync(COMPILED_DIR, { recursive: true, force: true });
   const vocabDir = path.join(COMPILED_DIR, 'vocab');
   const kanjiDir = path.join(COMPILED_DIR, 'kanji');
   fs.mkdirSync(vocabDir, { recursive: true });
   fs.mkdirSync(kanjiDir, { recursive: true });
 
-  // Initialize shards
   const vocabShards = Array.from({ length: VOCAB_SHARD_COUNT }, () => ({
     keys: {},
     entries: {},
   }));
+  const allNormalizedKeys = new Set();
 
   for (const entry of vocabEntries) {
-    const keys = new Set([entry.headword, entry.reading, ...entry.altHeadwords, ...entry.altReadings]);
+    const compacted = compactEntry(entry);
+    const keys = new Set([
+      entry.headword,
+      entry.reading,
+      ...(entry.altHeadwords ?? []),
+      ...(entry.altReadings ?? []),
+    ]);
     for (const rawKey of keys) {
       const norm = normalizeLookupKey(rawKey);
       if (!norm) continue;
-      const shardIdx = getVocabShardIndex(norm);
+      allNormalizedKeys.add(norm);
+      const shardIdx = getVocabShardIndex(norm, VOCAB_SHARD_COUNT);
       const shard = vocabShards[shardIdx];
-      shard.entries[entry.id] = entry;
+      shard.entries[entry.id] = compacted;
       const bucket = shard.keys[norm] ?? [];
       if (!bucket.includes(entry.id)) {
         bucket.push(entry.id);
@@ -592,25 +706,44 @@ function writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditRepor
   }
 
   for (let i = 0; i < VOCAB_SHARD_COUNT; i++) {
-    fs.writeFileSync(path.join(vocabDir, `shard-${pad2(i)}.json`), JSON.stringify(vocabShards[i]));
+    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(vocabShards[i]), 'utf8'), { level: 9 });
+    fs.writeFileSync(path.join(vocabDir, `shard-${padShard(i, VOCAB_SHARD_COUNT)}.json.gz`), gz);
   }
 
   const kanjiShards = Array.from({ length: KANJI_SHARD_COUNT }, () => ({}));
   for (const [char, data] of Object.entries(kanjiEntries)) {
-    const shardIdx = getKanjiShardIndex(char);
-    kanjiShards[shardIdx][char] = data;
+    kanjiShards[getKanjiShardIndex(char, KANJI_SHARD_COUNT)][char] = data;
+  }
+  for (let i = 0; i < KANJI_SHARD_COUNT; i++) {
+    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(kanjiShards[i]), 'utf8'), { level: 9 });
+    fs.writeFileSync(path.join(kanjiDir, `shard-${padShard(i, KANJI_SHARD_COUNT)}.json.gz`), gz);
   }
 
-  for (let i = 0; i < KANJI_SHARD_COUNT; i++) {
-    fs.writeFileSync(path.join(kanjiDir, `shard-${pad2(i)}.json`), JSON.stringify(kanjiShards[i]));
-  }
+  // Build compact Bloom filter over all normalized lookup keys
+  const bloom = createBloomFilter(allNormalizedKeys);
+  fs.writeFileSync(path.join(COMPILED_DIR, 'bloom.bin'), bloom.bits);
+
+  const buildHash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(manifestMeta.counts))
+    .update(bloom.bits)
+    .digest('hex')
+    .slice(0, 16);
 
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    buildHash,
     builtAt: new Date().toISOString(),
     ...manifestMeta,
+    compression: 'gzip',
     shardCount: VOCAB_SHARD_COUNT,
     kanjiShardCount: KANJI_SHARD_COUNT,
+    bloom: {
+      file: 'bloom.bin',
+      bitLength: BLOOM_BIT_LENGTH,
+      hashCount: BLOOM_HASH_COUNT,
+      itemCount: bloom.itemCount,
+    },
     attributions: [
       {
         name: 'JMdict & KANJIDIC2',
@@ -625,15 +758,21 @@ function writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditRepor
         url: 'https://github.com/evanclan/OpenJLPT',
       },
       {
-        name: 'Unihan (kVietnamese)',
+        name: 'Unihan (kVietnamese, Unihan_Variants)',
         author: 'Unicode Consortium',
         license: 'Unicode-3.0',
         url: 'https://www.unicode.org/license.txt',
       },
       {
-        name: 'japanese-vocabulary-database (N3 AI-reviewed seed)',
+        name: 'joyo-kanji (Shinjitai-Kyūjitai mapping)',
+        author: 'new-village/joyo-kanji (Agency for Cultural Affairs table)',
+        license: 'Apache-2.0',
+        url: 'https://github.com/new-village/joyo-kanji',
+      },
+      {
+        name: 'japanese-vocabulary-database (N3 seed & PR #4 Beta.4 enrichment)',
         author: 'y0unglewis',
-        license: 'Owner repository (license pending); AI-reviewed draft seed',
+        license: 'PR #4 glosses/examples CC-BY-SA-4.0; repo code license pending; AI draft',
         url: 'https://github.com/y0unglewis/japanese-vocabulary-database',
       },
     ],
@@ -644,7 +783,6 @@ function writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditRepor
     fs.writeFileSync(path.join(COMPILED_DIR, 'audit-report.json'), JSON.stringify(auditReport, null, 2));
   }
 
-  // Copy compiled shards to extension and web public dirs
   for (const target of [EXT_DICT_DIR, WEB_DICT_DIR]) {
     fs.rmSync(target, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -653,32 +791,20 @@ function writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditRepor
 }
 
 function writeSeedPack(vocabEntries, kanjiEntries) {
-  // Include ALL entries with Vietnamese meanings (the 50 audited N3 seed entries)
-  // plus a curated list of real JMdict entries for offline unit tests and CI smoke checks.
   const coreTerms = new Set([
     '食べる', '飲む', '行く', '来る', 'する', '見る', '聞く', '話す', '書く', '読む',
-    '買う', '売る', '待つ', '持つ', '死ぬ', '遊ぶ', '泳ぐ', '話す', '勉強', '日本語',
-    '学校', '先生', '学生', '友達', '時間', '今日', '明日', '昨日', '美しい', '大きい',
-    '小さい', '新しい', '古い', '良い', '静か', '元気', '大切', '夜行', '月', '夜',
-    '読む', '分かる', '知る', '思う', '考える', '作る', '使う', '働く', '休む', '寝る',
-    '起きる', '帰る', '入る', '出る', '開ける', '閉める', '始める', '終わる', '教える', '習う',
-    '覚える', '忘れる', '歩く', '走る', '乗る', '降りる', '借りる', '貸す', '返す', '送る',
-    '受け取る', '続ける', '決める', '選ぶ', '調べる', '説明する', '翻訳', '辞書', '単語', '意味',
-    '漢字', '文法', '例文', '猫', '犬', '本', '水', 'お茶', '電車', '駅', '会社', '仕事',
-    '部屋', '家', '道', '空', '雨', '雪', '風', '花', '山', '川', '海', '春', '夏', '秋', '冬',
-    '高い', '安い', '長い', '短い', '早い', '遅い', '多い', '少ない', '難しい', '易しい',
-    '楽しい', '悲しい', '嬉しい', '忙しい', '便利', '不便', '有名', '親切', '必要', '安全',
-    '世界', '日本', '文化', '音楽', '映画', '写真', '料理', '生活', '自然', '社会', '問題',
-    '経験', '理由', '結果', '方法', '関係', '気持ち', '安心', '準備', '予定', '約束',
-    '橋', '箸', '端', '雨', '飴', '神', '紙', '髪', '会う', '合う', '書く', '描く',
+    '買う', '売る', '待つ', '持つ', '泳ぐ', '勉強', '日本語', '学校', '先生', '学生',
+    '友達', '時間', '今日', '明日', '昨日', '美しい', '大きい', '小さい', '新しい',
+    '古い', '良い', '静か', '元気', '大切', '夜行', '月', '夜', '国', '語', '駅', '食',
+    '学', '行', '留学', '放棄', '諦める', '相変わらず', '明らか', '預ける', '預かる',
+    '橋', '箸', '端', '雨', '飴', '神', '紙', '髪', '会う', '合う', '描く',
   ]);
 
   const selected = [];
   const selectedIds = new Set();
-
   for (const entry of vocabEntries) {
-    const hasVi = entry.senses.some((s) => s.meaningsVi && s.meaningsVi.length > 0);
-    if (hasVi || coreTerms.has(entry.headword)) {
+    const isAiReviewed = entry.senses.some((s) => s.viStatus === 'ai-reviewed');
+    if (isAiReviewed || coreTerms.has(entry.headword)) {
       if (!selectedIds.has(entry.id)) {
         selectedIds.add(entry.id);
         selected.push(entry);
@@ -686,8 +812,7 @@ function writeSeedPack(vocabEntries, kanjiEntries) {
     }
   }
 
-  // Cap non-VI extras reasonably while keeping all 50 VI seed rows & common homophones
-  const neededKanji = new Set();
+  const neededKanji = new Set(['学', '国', '語', '駅', '食', '夜', '行', '諦', '留']);
   for (const entry of selected) {
     for (const ch of entry.kanji) neededKanji.add(ch);
   }
@@ -697,14 +822,21 @@ function writeSeedPack(vocabEntries, kanjiEntries) {
   }
 
   fs.mkdirSync(path.dirname(SEED_PATH), { recursive: true });
-  const pack = {
-    schemaVersion: 1,
-    generatedAt: new Date().toISOString(),
-    note: 'Real subset extracted from JMdict_e, KANJIDIC2, OpenJLPT, Unihan kVietnamese, and japanese-vocabulary-database AI-reviewed N3 seed. Never contains fabricated definitions.',
-    vocabEntries: selected,
-    kanjiEntries: seedKanji,
-  };
-  fs.writeFileSync(SEED_PATH, JSON.stringify(pack, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(
+    SEED_PATH,
+    JSON.stringify(
+      {
+        schemaVersion: 2,
+        generatedAt: new Date().toISOString(),
+        note: 'Real subset extracted from JMdict_e, KANJIDIC2, OpenJLPT, Unihan, joyo-kanji, and JVD N3 seed. Zero fabricated definitions.',
+        vocabEntries: selected,
+        kanjiEntries: seedKanji,
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
   console.log(
     `Wrote seed pack: ${selected.length} vocab entries (${Object.keys(seedKanji).length} kanji) -> ${path.relative(process.cwd(), SEED_PATH)}`,
   );
@@ -723,11 +855,8 @@ function main() {
     const kanjiEntries = pack.kanjiEntries ?? {};
     const withVi = vocabEntries.filter((e) => e.senses.some((s) => s.meaningsVi?.length > 0)).length;
     const kanjiWithSinoVi = Object.values(kanjiEntries).filter((k) => k.sinoVi?.length > 0).length;
-
-    const jlptCounts = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, unclassified: 0 };
-    for (const e of vocabEntries) {
-      jlptCounts[e.jlptLevel ?? 'unclassified'] += 1;
-    }
+    const jlpt = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, unclassified: 0 };
+    for (const e of vocabEntries) jlpt[e.jlptLevel ?? 'unclassified'] += 1;
 
     writeShardedOutput(
       vocabEntries,
@@ -739,13 +868,13 @@ function main() {
           kanji: Object.keys(kanjiEntries).length,
           withViMeanings: withVi,
           kanjiWithSinoVi,
-          jlpt: jlptCounts,
+          jlpt,
         },
       },
       null,
     );
     console.log(
-      `Built SEED dictionary in ${Date.now() - start}ms: ${vocabEntries.length} entries (${withVi} with VI), ${Object.keys(kanjiEntries).length} kanji (${kanjiWithSinoVi} with Sino-Vietnamese).`,
+      `Built SEED v2 dictionary in ${Date.now() - start}ms: ${vocabEntries.length} entries (${withVi} with VI), ${Object.keys(kanjiEntries).length} kanji (${kanjiWithSinoVi} with Sino-Vi).`,
     );
     return;
   }
@@ -753,43 +882,47 @@ function main() {
   console.log('Loading OpenJLPT classifications...');
   const openJlpt = loadOpenJlpt();
 
-  console.log('Loading japanese-vocabulary-database N3 seed...');
-  const jvdSeed = loadJvdSeed();
+  console.log('Loading Vietnamese enrichments (JVD seed + PR #4 N3 batches + extras)...');
+  const { index: enrichmentIndex, loadedFiles: enrichmentFiles } = loadVietnameseEnrichments();
 
-  console.log('Parsing Unihan kVietnamese readings...');
-  const unihan = parseUnihanReadings();
+  console.log('Parsing Unihan readings & variants...');
+  const unihan = parseUnihan();
 
-  console.log('Parsing KANJIDIC2...');
-  const { kanjiEntries, stats: kanjiStats } = parseKanjidic2(unihan.kVietnamese);
+  console.log('Loading Jōyō Shinjitai-Kyūjitai map...');
+  const joyoMap = loadJoyoVariants();
+
+  console.log('Parsing KANJIDIC2 (with r_type="vietnam")...');
+  const { kanjiEntries, stats: kanjiStats } = parseKanjidic2(unihan, joyoMap);
 
   console.log('Parsing JMdict_e...');
-  const { vocabEntries, stats: jmdictStats } = parseJMdict(openJlpt, jvdSeed);
+  const { vocabEntries, stats: jmdictStats } = parseJMdict(openJlpt, enrichmentIndex);
 
-  const jlptCounts = jmdictStats.jlptBreakdown;
   const manifestMeta = {
     mode: 'full',
     counts: {
       entries: jmdictStats.admittedEntries,
       kanji: kanjiStats.totalKanji,
       withViMeanings: jmdictStats.withViMeanings,
+      sensesWithVi: jmdictStats.sensesWithVi,
+      viByStatus: jmdictStats.viByStatus,
       kanjiWithSinoVi: kanjiStats.withSinoVi,
-      jlpt: jlptCounts,
+      kanjiSinoViBySource: kanjiStats.bySource,
+      jlpt: jmdictStats.jlptBreakdown,
     },
   };
 
   const auditReport = {
     generatedAt: new Date().toISOString(),
+    enrichment: {
+      filesLoaded: enrichmentFiles.length,
+      ...enrichmentIndex.stats,
+    },
     jmdict: jmdictStats,
     openJlpt: openJlpt.stats,
-    jvdSeed: {
-      totalRows: jvdSeed.totalRows,
-      matchedBindings: jvdSeed.matchedBindings,
-      matchedInCompiled: jmdictStats.jvdSeedMatched,
-    },
     kanji: kanjiStats,
   };
 
-  console.log('Writing sharded dictionary output...');
+  console.log('Writing v2 gzipped shards + Bloom filter...');
   writeShardedOutput(vocabEntries, kanjiEntries, manifestMeta, auditReport);
 
   if (WRITE_SEED) {
@@ -797,11 +930,12 @@ function main() {
   }
 
   console.log(
-    `Built FULL dictionary in ${((Date.now() - start) / 1000).toFixed(2)}s:\n` +
+    `Built FULL v2 dictionary in ${((Date.now() - start) / 1000).toFixed(2)}s:\n` +
       `  JMdict scanned: ${jmdictStats.jmdictEntriesScanned.toLocaleString()}\n` +
-      `  Entries admitted: ${jmdictStats.admittedEntries.toLocaleString()} (VI: ${jmdictStats.withViMeanings}, EN: ${jmdictStats.withEnMeanings})\n` +
-      `  JLPT: N5=${jlptCounts.N5} N4=${jlptCounts.N4} N3=${jlptCounts.N3} N2=${jlptCounts.N2} N1=${jlptCounts.N1} Unclassified=${jlptCounts.unclassified}\n` +
-      `  Kanji: ${kanjiStats.totalKanji.toLocaleString()} (Sino-Vietnamese kVietnamese: ${kanjiStats.withSinoVi.toLocaleString()})`,
+      `  Entries admitted: ${jmdictStats.admittedEntries.toLocaleString()} (VI entries: ${jmdictStats.withViMeanings.toLocaleString()}, VI senses: ${jmdictStats.sensesWithVi.toLocaleString()})\n` +
+      `  VI by status: ${JSON.stringify(jmdictStats.viByStatus)}\n` +
+      `  JLPT w/ VI: ${JSON.stringify(jmdictStats.jlptWithVi)}\n` +
+      `  Kanji: ${kanjiStats.totalKanji.toLocaleString()} (Sino-Vi: ${kanjiStats.withSinoVi.toLocaleString()}, sources: ${JSON.stringify(kanjiStats.bySource)})`,
   );
 }
 

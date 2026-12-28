@@ -1,10 +1,13 @@
+import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
+  fnv1a32,
   formatShardPath,
   getKanjiShardIndex,
   getVocabShardIndex,
   ShardedDictionaryEngine,
 } from '@yakou/dictionary';
+import { normalizeLookupKey } from '@yakou/japanese-engine';
 import type { DictionaryEntry, DictionaryManifest, KanjiEntry, VocabShard } from '@yakou/shared-types';
 
 function createFixtureEngine(entries: DictionaryEntry[], kanji: Record<string, KanjiEntry>) {
@@ -214,5 +217,93 @@ describe('ShardedDictionaryEngine', () => {
     expect(res.isSentence).toBe(true);
     expect(res.tokens.some((t) => t.surface === 'はし' && t.found)).toBe(true);
     expect(res.tokens.some((t) => t.surface === '食べませんでした' && t.found)).toBe(true);
+  });
+
+  it('rejects non-existent stems via Bloom filter, decodes gzipped v2 shards, and deduplicates concurrent loads', async () => {
+    const shardCount = 128;
+    const kanjiShardCount = 16;
+    const bitLength = 1 << 14;
+    const hashCount = 7;
+    const bits = new Uint8Array(bitLength >>> 3);
+    const vocabShards = Array.from({ length: shardCount }, (): VocabShard => ({ keys: {}, entries: {} }));
+
+    for (const e of SAMPLE_ENTRIES) {
+      for (const k of [e.headword, e.reading]) {
+        const norm = normalizeLookupKey(k);
+        const h1 = fnv1a32(norm, 0x811c9dc5);
+        const h2 = (fnv1a32(`${norm}\0`, 0x9e3779b1) | 1) >>> 0;
+        for (let i = 0; i < hashCount; i++) {
+          const bitIdx = ((h1 + Math.imul(i, h2)) >>> 0) % bitLength;
+          bits[bitIdx >>> 3]! |= 1 << (bitIdx & 7);
+        }
+        const sIdx = getVocabShardIndex(norm, shardCount);
+        vocabShards[sIdx]!.entries[e.id] = e;
+        vocabShards[sIdx]!.keys[norm] = [e.id];
+      }
+    }
+
+    const kanjiShards = Array.from({ length: kanjiShardCount }, (): Record<string, KanjiEntry> => ({}));
+    for (const [ch, entry] of Object.entries(SAMPLE_KANJI)) {
+      kanjiShards[getKanjiShardIndex(ch, kanjiShardCount)]![ch] = entry;
+    }
+
+    let binaryLoads = 0;
+    const manifest: DictionaryManifest = {
+      schemaVersion: 2,
+      builtAt: '2026-12-28T00:00:00.000Z',
+      mode: 'seed',
+      compression: 'gzip',
+      shardCount,
+      kanjiShardCount,
+      bloom: { file: 'bloom.bin', bitLength, hashCount, itemCount: SAMPLE_ENTRIES.length * 2 },
+      counts: {
+        entries: SAMPLE_ENTRIES.length,
+        kanji: Object.keys(SAMPLE_KANJI).length,
+        withViMeanings: 1,
+        kanjiWithSinoVi: 2,
+        jlpt: { N5: 1, N4: 0, N3: 1, N2: 0, N1: 0, unclassified: 2 },
+      },
+      attributions: [],
+    };
+
+    const engine = new ShardedDictionaryEngine({
+      loadJson: async (rel) => {
+        if (rel === 'manifest.json') return manifest;
+        throw new Error(`unexpected json load: ${rel}`);
+      },
+      loadBinary: async (rel) => {
+        if (rel === 'bloom.bin') return bits;
+        binaryLoads += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        for (let i = 0; i < shardCount; i++) {
+          if (rel === formatShardPath('vocab', i, { shardCount, compression: 'gzip' })) {
+            const gz = zlib.gzipSync(Buffer.from(JSON.stringify(vocabShards[i]), 'utf8'));
+            return new Uint8Array(gz.buffer, gz.byteOffset, gz.byteLength);
+          }
+        }
+        for (let i = 0; i < kanjiShardCount; i++) {
+          if (rel === formatShardPath('kanji', i, { shardCount: kanjiShardCount, compression: 'gzip' })) {
+            const gz = zlib.gzipSync(Buffer.from(JSON.stringify(kanjiShards[i]), 'utf8'));
+            return new Uint8Array(gz.buffer, gz.byteOffset, gz.byteLength);
+          }
+        }
+        throw new Error(`missing binary: ${rel}`);
+      },
+    });
+
+    await engine.init();
+
+    // Non-existent word must trigger ZERO shard reads thanks to Bloom filter
+    const miss = await engine.lookup('絶対に存在しない単語です');
+    expect(miss.status).toBe('not_found');
+    expect(binaryLoads).toBe(0);
+    expect(engine.getStats().bloomRejections).toBeGreaterThan(0);
+
+    // Concurrent lookups for the same entry must deduplicate in-flight shard fetch
+    const [r1, r2] = await Promise.all([engine.lookup('諦める'), engine.lookup('諦める')]);
+    expect(r1.candidates[0]?.entry.headword).toBe('諦める');
+    expect(r2.candidates[0]?.entry.headword).toBe('諦める');
+    // Exactly 1 vocab shard + 1 kanji shard loaded despite 2 concurrent lookups
+    expect(binaryLoads).toBe(2);
   });
 });

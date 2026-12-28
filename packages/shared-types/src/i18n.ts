@@ -17,10 +17,14 @@ export interface YakouMessages {
   includeSource: string;
   viMeaningLabel: string;
   viUnavailable: string;
+  viHumanReviewedNote: string;
+  viImportedNote: string;
   viAiReviewedNote: string;
+  viAiGeneratedNote: string;
   enMeaningLabel: string;
   kanjiBreakdown: string;
   sinoViLabel: string;
+  kanjiVariantLabel: string;
   deinflectedFrom: string;
   sentenceNotice: string;
   sentenceTokensLabel: string;
@@ -77,10 +81,14 @@ const VI_MESSAGES: YakouMessages = {
   includeSource: 'Lưu nguồn trang',
   viMeaningLabel: 'Nghĩa tiếng Việt',
   viUnavailable: 'Chưa có nghĩa tiếng Việt đã kiểm chứng trong gói dữ liệu hiện tại.',
-  viAiReviewedNote: 'Nguồn: hạt giống N3 đã duyệt bởi AI (chưa kiểm duyệt thủ công).',
+  viHumanReviewedNote: 'Trạng thái: Đã kiểm duyệt thủ công.',
+  viImportedNote: 'Trạng thái: Nhập từ nguồn ngoài (chưa kiểm duyệt thủ công).',
+  viAiReviewedNote: 'Trạng thái: Đã duyệt bởi AI (chưa kiểm duyệt thủ công).',
+  viAiGeneratedNote: 'Trạng thái: Bản nháp tạo bởi AI (chưa kiểm duyệt thủ công).',
   enMeaningLabel: 'Nghĩa tiếng Anh (JMdict)',
   kanjiBreakdown: 'Chữ Hán & Âm Hán Việt',
   sinoViLabel: 'Hán Việt',
+  kanjiVariantLabel: 'Biến thể',
   deinflectedFrom: 'Biến thể từ',
   sentenceNotice:
     'Bạn đang chọn một câu. Phase 1 tách từ và tra từ điển cục bộ; dịch câu ngữ cảnh sẽ có ở Phase 2.',
@@ -139,10 +147,14 @@ const EN_MESSAGES: YakouMessages = {
   includeSource: 'Include source URL',
   viMeaningLabel: 'Vietnamese meaning',
   viUnavailable: 'Verified Vietnamese meaning is not yet available in this local dataset.',
-  viAiReviewedNote: 'Source: AI-reviewed N3 seed (not yet human-reviewed).',
+  viHumanReviewedNote: 'Status: Human-reviewed.',
+  viImportedNote: 'Status: Imported (not yet human-reviewed).',
+  viAiReviewedNote: 'Status: AI-reviewed (not yet human-reviewed).',
+  viAiGeneratedNote: 'Status: AI-generated draft (not yet human-reviewed).',
   enMeaningLabel: 'English meaning (JMdict)',
   kanjiBreakdown: 'Kanji & Sino-Vietnamese',
   sinoViLabel: 'Sino-Vi',
+  kanjiVariantLabel: 'Variant',
   deinflectedFrom: 'Inflected from',
   sentenceNotice:
     'Selection looks like a sentence. Phase 1 tokenizes and looks up words locally; contextual sentence translation arrives in Phase 2.',
@@ -201,10 +213,14 @@ const JA_MESSAGES: YakouMessages = {
   includeSource: '出典URLも保存',
   viMeaningLabel: 'ベトナム語の意味',
   viUnavailable: 'このローカルデータには確認済みのベトナム語訳がまだありません。',
-  viAiReviewedNote: '出典：AIレビュー済みN3シード（人手レビュー未完了）。',
+  viHumanReviewedNote: '状態：人手レビュー済み。',
+  viImportedNote: '状態：外部インポート（人手レビュー未完了）。',
+  viAiReviewedNote: '状態：AIレビュー済み（人手レビュー未完了）。',
+  viAiGeneratedNote: '状態：AI生成ドラフト（人手レビュー未完了）。',
   enMeaningLabel: '英語の意味 (JMdict)',
   kanjiBreakdown: '漢字・漢越読み',
   sinoViLabel: '漢越',
+  kanjiVariantLabel: '異体字',
   deinflectedFrom: '活用元',
   sentenceNotice:
     '文が選択されています。Phase 1はローカル形態素分割と単語検索を行います。文脈翻訳はPhase 2で追加予定です。',
