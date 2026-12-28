@@ -6,11 +6,15 @@ export default defineConfig({
   manifest: {
     name: 'Yakou (夜行) — Dạ Hành',
     short_name: 'Yakou',
-    version: '0.1.0',
+    version: '0.2.0',
     description:
-      'Từ điển tiếng Nhật cục bộ cho người học Việt Nam (N5–N1). Local-first, offline-first, zero tracking.',
-    permissions: ['storage', 'activeTab', 'scripting'],
-    optional_host_permissions: ['https://*/*', 'http://*/*'],
+      'Từ điển tiếng Nhật cục bộ & dịch thuật lai cho người học Việt Nam (N5–N1). Local-first, BYOK, zero tracking.',
+    permissions: ['storage', 'activeTab', 'scripting', 'offscreen'],
+    optional_host_permissions: [
+      'https://generativelanguage.googleapis.com/*',
+      'https://*/*',
+      'http://*/*',
+    ],
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',

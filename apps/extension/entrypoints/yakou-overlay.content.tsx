@@ -7,6 +7,7 @@ import {
   type LookupResponse,
   type RuntimeMessage,
   type RuntimeResponse,
+  type TranslationResult,
   type YakouSettings,
 } from '@yakou/shared-types';
 import {
@@ -42,8 +43,8 @@ const OVERLAY_CSS = `
 .yk-overlay-popover {
   pointer-events: auto;
   position: fixed;
-  width: min(392px, calc(100vw - 24px));
-  max-height: min(500px, calc(100vh - 28px));
+  width: min(416px, calc(100vw - 24px));
+  max-height: min(560px, calc(100vh - 28px));
   display: flex;
   flex-direction: column;
   border-radius: 12px;
@@ -78,6 +79,30 @@ const OVERLAY_CSS = `
   padding: 10px 12px;
   overflow-y: auto;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yk-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--yk-bg-elevated);
+  border: 1px solid var(--yk-border);
+}
+
+.yk-translation-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--yk-bg-elevated);
+  border: 1px solid var(--yk-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .yk-overlay-close {
@@ -132,8 +157,8 @@ function sendRuntimeMessage<T>(msg: RuntimeMessage): Promise<RuntimeResponse<T>>
 }
 
 function clampPosition(rect: DOMRect): { top: number; left: number } {
-  const width = Math.min(392, window.innerWidth - 24);
-  const approxHeight = 320;
+  const width = Math.min(416, window.innerWidth - 24);
+  const approxHeight = 360;
   let left = rect.left;
   if (left + width > window.innerWidth - 12) {
     left = window.innerWidth - width - 12;
@@ -148,9 +173,18 @@ function clampPosition(rect: DOMRect): { top: number; left: number } {
   return { top, left };
 }
 
+function resolveTheme(pref: YakouSettings['theme']): 'dark' | 'light' {
+  if (pref === 'light') return 'light';
+  if (pref === 'system') {
+    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  return 'dark';
+}
+
 interface OverlayProps {
   top: number;
   left: number;
+  selectedText: string;
   settings: YakouSettings;
   loading: boolean;
   response: LookupResponse | null;
@@ -164,23 +198,107 @@ interface OverlayProps {
   onSelectToken: (surface: string) => void;
 }
 
-function resolveTheme(pref: YakouSettings['theme']): 'dark' | 'light' {
-  if (pref === 'light') return 'light';
-  if (pref === 'system') {
-    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  }
-  return 'dark';
-}
-
 function OverlayPopover(props: OverlayProps) {
   const theme = resolveTheme(props.settings.theme);
   const t = getMessages(props.settings.locale);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const [explaining, setExplaining] = useState(false);
+  const [activeReqId, setActiveReqId] = useState<string | null>(null);
+  const [translationRes, setTranslationRes] = useState<TranslationResult | null>(null);
+  const [explainRes, setExplainRes] = useState<TranslationResult | null>(null);
+  const [transError, setTransError] = useState<string | null>(null);
 
   const handleSave = async (input: CreateVocabularyInput) => {
     setStatusNote(null);
     await props.onSave(input);
     setStatusNote(`✓ ${t.savedWord}`);
+  };
+
+  const runTranslationOp = async (op: 'translate' | 'explain') => {
+    const reqId = `ov_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    setActiveReqId(reqId);
+    setTransError(null);
+    if (op === 'translate') setTranslating(true);
+    else setExplaining(true);
+
+    try {
+      const res = await sendRuntimeMessage<TranslationResult>({
+        type: op === 'explain' ? 'EXPLAIN_TEXT' : 'TRANSLATE_TEXT',
+        text: props.selectedText,
+        targets: props.settings.translation.targets,
+        contextSentence: props.contextSentence,
+        requestId: reqId,
+      });
+      if (!res.ok) {
+        setTransError(res.error);
+        return;
+      }
+      if (op === 'translate') setTranslationRes(res.data);
+      else setExplainRes(res.data);
+    } finally {
+      setActiveReqId(null);
+      if (op === 'translate') setTranslating(false);
+      else setExplaining(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!activeReqId) return;
+    await sendRuntimeMessage({ type: 'CANCEL_TRANSLATION', requestId: activeReqId });
+    setActiveReqId(null);
+    setTranslating(false);
+    setExplaining(false);
+  };
+
+  const handleCopy = async () => {
+    const lines = [
+      translationRes?.translationVi ?? '',
+      translationRes?.translationEn ?? '',
+    ].filter(Boolean);
+    if (lines.length === 0) return;
+    await navigator.clipboard.writeText(lines.join('\n')).catch(() => {});
+    setStatusNote(t.copiedNotice);
+  };
+
+  const handleSaveSentenceAndTranslation = async () => {
+    if (!translationRes) return;
+    const topCand = props.response?.candidates[0];
+    const headword = topCand?.entry.headword ?? props.selectedText.slice(0, 40);
+    const reading = topCand?.entry.reading ?? props.selectedText.slice(0, 60);
+    const grammarText = explainRes?.grammarPoints
+      ?.map((g) => `${g.pattern}: ${g.explanation}`)
+      .join('\n');
+
+    await handleSave({
+      dictionaryId: topCand?.entry.id,
+      headword,
+      reading,
+      meaningsVi: topCand?.entry.senses.flatMap((s) => s.meaningsVi).filter(Boolean) ?? [],
+      viStatus: topCand?.entry.senses[0]?.viStatus ?? 'unavailable',
+      meaningsEn: topCand?.entry.senses.flatMap((s) => s.meaningsEn).slice(0, 8) ?? [],
+      sinoVi:
+        topCand?.kanjiDetails.flatMap((k) =>
+          k.sinoVi.length > 0 ? [`${k.character}:${k.sinoVi[0]}`] : [],
+        ) ?? [],
+      pos: topCand?.entry.pos.slice(0, 6) ?? [],
+      jlptLevel: topCand?.entry.jlptLevel,
+      sentence: (props.contextSentence || props.selectedText).slice(0, 1000),
+      translationVi: translationRes.translationVi,
+      translationEn: translationRes.translationEn,
+      translationProvider: translationRes.providerId,
+      grammarNotes: grammarText,
+      tags: ['translation', ...(topCand?.entry.jlptLevel ? [topCand.entry.jlptLevel] : [])],
+      ...(props.sourceUrl
+        ? {
+            source: {
+              url: props.sourceUrl,
+              title: props.sourceTitle?.slice(0, 300),
+              capturedAt: new Date().toISOString(),
+            },
+          }
+        : {}),
+    });
   };
 
   return (
@@ -197,7 +315,7 @@ function OverlayPopover(props: OverlayProps) {
           <span className="yk-jp-serif">夜行</span>
           <span>Yakou</span>
           <span className="yk-badge" style={{ fontWeight: 500 }}>
-            {t.localOnlyBadge}
+            {props.settings.translation.mode}
           </span>
         </div>
         <button
@@ -209,38 +327,134 @@ function OverlayPopover(props: OverlayProps) {
           ×
         </button>
       </div>
+
       <div className="yk-overlay-body">
+        {statusNote ? (
+          <div className="yk-notice" style={{ padding: '5px 9px', color: 'var(--yk-success)' }}>
+            {statusNote}
+          </div>
+        ) : null}
+
+        {/* Explicit user-initiated AI actions (never auto-run on hover/selection!) */}
+        <div className="yk-overlay-actions">
+          <button
+            type="button"
+            className="yk-btn yk-btn-sm yk-btn-primary"
+            disabled={translating}
+            onClick={() => void runTranslationOp('translate')}
+            data-testid="overlay-translate-btn"
+          >
+            {translating ? '...' : t.translateAction}
+          </button>
+          <button
+            type="button"
+            className="yk-btn yk-btn-sm"
+            disabled={explaining}
+            onClick={() => void runTranslationOp('explain')}
+            data-testid="overlay-explain-btn"
+          >
+            {explaining ? '...' : t.explainAction}
+          </button>
+          {activeReqId ? (
+            <button
+              type="button"
+              className="yk-btn yk-btn-sm yk-btn-danger"
+              onClick={() => void handleCancel()}
+              data-testid="overlay-cancel-btn"
+            >
+              {t.cancel}
+            </button>
+          ) : null}
+        </div>
+
+        {transError ? (
+          <div className="yk-notice yk-notice-error" data-testid="overlay-translation-error">
+            {transError}
+          </div>
+        ) : null}
+
+        {translationRes ? (
+          <div className="yk-translation-box" data-testid="overlay-translation-result">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+              <span className="yk-badge yk-badge-jlpt">{t.aiGeneratedBadge}</span>
+              <span className="yk-badge">{translationRes.providerId}</span>
+              {translationRes.cached ? <span className="yk-badge">{t.cachedBadge}</span> : null}
+              {translationRes.fallbackUsed ? (
+                <span className="yk-badge">{t.fallbackBadge}</span>
+              ) : null}
+            </div>
+            {translationRes.fallbackReason ? (
+              <div className="yk-provenance">{translationRes.fallbackReason}</div>
+            ) : null}
+            {translationRes.translationVi ? (
+              <div>
+                <div className="yk-meaning-label">{t.translationViLabel}</div>
+                <div className="yk-meaning-vi">{translationRes.translationVi}</div>
+              </div>
+            ) : null}
+            {translationRes.translationEn ? (
+              <div>
+                <div className="yk-meaning-label">{t.translationEnLabel}</div>
+                <div className="yk-meaning-en">{translationRes.translationEn}</div>
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+              <button type="button" className="yk-btn yk-btn-sm" onClick={() => void handleCopy()}>
+                {t.copyAction}
+              </button>
+              <button
+                type="button"
+                className="yk-btn yk-btn-sm"
+                onClick={() => void handleSaveSentenceAndTranslation()}
+              >
+                {t.saveWithTranslation}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {explainRes ? (
+          <div className="yk-translation-box" data-testid="overlay-explain-result">
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <span className="yk-meaning-label">{t.grammarExplanationTitle}</span>
+              <span className="yk-badge yk-badge-jlpt">{t.aiGeneratedBadge}</span>
+            </div>
+            {explainRes.summary ? <div style={{ fontSize: 12.5 }}>{explainRes.summary}</div> : null}
+            {explainRes.grammarPoints?.map((gp, i) => (
+              <div key={`${gp.pattern}-${i}`} className="yk-example-box">
+                <strong className="yk-jp">{gp.pattern}</strong>
+                <div>{gp.explanation}</div>
+              </div>
+            ))}
+            {explainRes.nuanceNotes ? (
+              <div className="yk-provenance">
+                <strong>{t.nuanceLabel}:</strong> {explainRes.nuanceNotes}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {props.loading ? (
           <div className="yk-overlay-loading">Đang tra từ điển cục bộ...</div>
         ) : props.errorText ? (
           <div className="yk-notice yk-notice-error">{props.errorText}</div>
         ) : props.response ? (
-          <>
-            {statusNote ? (
-              <div
-                className="yk-notice"
-                style={{ marginBottom: 8, padding: '5px 9px', color: 'var(--yk-success)' }}
-              >
-                {statusNote}
-              </div>
-            ) : null}
-            <DictionaryResultView
-              response={props.response}
-              locale={props.settings.locale}
-              showFurigana={props.settings.showFurigana}
-              showSinoVi={props.settings.showSinoVi}
-              showEnglish={props.settings.showEnglish}
-              compact
-              savedKeys={props.savedKeys}
-              contextSentence={props.contextSentence}
-              sourceUrl={props.sourceUrl}
-              sourceTitle={props.sourceTitle}
-              defaultCaptureSentence={props.settings.captureSentenceByDefault}
-              defaultCaptureSource={props.settings.captureSourceUrlByDefault}
-              onSaveCandidate={handleSave}
-              onSelectToken={props.onSelectToken}
-            />
-          </>
+          <DictionaryResultView
+            response={props.response}
+            locale={props.settings.locale}
+            showFurigana={props.settings.showFurigana}
+            showSinoVi={props.settings.showSinoVi}
+            showEnglish={props.settings.showEnglish}
+            compact
+            savedKeys={props.savedKeys}
+            contextSentence={props.contextSentence}
+            sourceUrl={props.sourceUrl}
+            sourceTitle={props.sourceTitle}
+            defaultCaptureSentence={props.settings.captureSentenceByDefault}
+            defaultCaptureSource={props.settings.captureSourceUrlByDefault}
+            onSaveCandidate={handleSave}
+            onSelectToken={props.onSelectToken}
+          />
         ) : null}
       </div>
     </div>
@@ -258,6 +472,7 @@ export default defineContentScript({
     let reactRoot: Root | null = null;
     let currentSettings: YakouSettings = { ...DEFAULT_YAKOU_SETTINGS };
     let currentPos = { top: 24, left: 24 };
+    let currentSelection = '';
     let currentSentence: string | undefined;
     let currentSavedKeys = new Set<string>();
     let currentResponse: LookupResponse | null = null;
@@ -305,6 +520,7 @@ export default defineContentScript({
         <OverlayPopover
           top={currentPos.top}
           left={currentPos.left}
+          selectedText={currentSelection}
           settings={currentSettings}
           loading={state.loading}
           response={state.response}
@@ -343,10 +559,10 @@ export default defineContentScript({
 
     async function performLookup(text: string, sentence: string | undefined) {
       const myReq = ++requestCounter;
+      currentSelection = text;
       currentSentence = sentence;
       render({ loading: true, response: null, errorText: null });
 
-      // Refresh settings once per lookup for live theme/locale updates
       try {
         const settingsRes = await sendRuntimeMessage<YakouSettings>({ type: 'GET_SETTINGS' });
         if (settingsRes.ok && myReq === requestCounter) {
@@ -370,7 +586,6 @@ export default defineContentScript({
 
       currentResponse = res.data;
 
-      // Check duplicates for returned candidates
       const nextSaved = new Set<string>();
       await Promise.all(
         res.data.candidates.map(async (cand) => {
@@ -393,16 +608,10 @@ export default defineContentScript({
     function handleSelectionTrigger() {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
-
-      // Guard sensitive fields (passwords, inputs, textareas, contenteditable, Yakou host)
-      if (isSensitiveElement(sel.anchorNode) || isSensitiveElement(sel.focusNode)) {
-        return;
-      }
+      if (isSensitiveElement(sel.anchorNode) || isSensitiveElement(sel.focusNode)) return;
 
       const raw = normalizeJapaneseText(sel.toString());
-      if (!raw || raw.length > MAX_SELECTION_LEN || !containsJapanese(raw)) {
-        return;
-      }
+      if (!raw || raw.length > MAX_SELECTION_LEN || !containsJapanese(raw)) return;
 
       const range = sel.getRangeAt(0);
       const rect = range.getBoundingClientRect();
@@ -410,7 +619,6 @@ export default defineContentScript({
 
       currentPos = clampPosition(rect);
 
-      // Extract surrounding paragraph text as candidate context sentence (saved only if user opts in)
       const blockEl =
         sel.anchorNode instanceof Element
           ? sel.anchorNode.closest('p, li, div, article, section, td, h1, h2, h3')
@@ -424,7 +632,6 @@ export default defineContentScript({
 
     document.addEventListener('mouseup', (e) => {
       if (e.target instanceof Element && e.target.closest(`#${HOST_ID}`)) return;
-      // Defer slightly so browser finalizes selection range
       setTimeout(handleSelectionTrigger, 20);
     });
 

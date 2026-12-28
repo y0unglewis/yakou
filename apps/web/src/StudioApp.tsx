@@ -24,8 +24,9 @@ import {
   updateVocabulary,
 } from '@yakou/storage';
 import { DictionaryResultView, VocabularyManagerView, makeCandidateKey } from '@yakou/ui';
+import { TranslateWorkspace } from './TranslateWorkspace.js';
 
-type StudioTab = 'dictionary' | 'lexicon' | 'transfer' | 'settings';
+type StudioTab = 'dictionary' | 'translate' | 'lexicon' | 'transfer' | 'settings';
 
 const SAMPLE_QUERIES = ['諦める', '食べませんでした', '相変わらず', '美しくなかった', '夜行'];
 
@@ -200,6 +201,14 @@ export function StudioApp() {
           </button>
           <button
             type="button"
+            className={tab === 'translate' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
+            onClick={() => setTab('translate')}
+            data-testid="nav-translate"
+          >
+            <span>{t.navTranslate}</span>
+          </button>
+          <button
+            type="button"
             className={tab === 'lexicon' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
             onClick={() => setTab('lexicon')}
             data-testid="nav-lexicon"
@@ -334,6 +343,18 @@ export function StudioApp() {
               </div>
             )}
           </section>
+        ) : null}
+
+        {tab === 'translate' ? (
+          <TranslateWorkspace
+            locale={settings.locale}
+            showFurigana={settings.showFurigana}
+            showSinoVi={settings.showSinoVi}
+            showEnglish={settings.showEnglish}
+            savedKeys={savedKeys}
+            onLookup={(val) => dictRef.current.lookup(val, { limit: 6 })}
+            onSave={handleSaveCandidate}
+          />
         ) : null}
 
         {tab === 'lexicon' ? (

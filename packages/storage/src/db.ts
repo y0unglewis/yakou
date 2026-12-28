@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { AuthorizedOrigin, VocabularyItem, YakouSettings } from '@yakou/shared-types';
+import type { DailyUsageRecord, TranslationCacheEntry } from '@yakou/translation-engine';
 
 export interface SettingsRow {
   key: 'app';
@@ -11,6 +12,8 @@ export class YakouDatabase extends Dexie {
   vocabulary!: EntityTable<VocabularyItem, 'id'>;
   settings!: EntityTable<SettingsRow, 'key'>;
   authorizedOrigins!: EntityTable<AuthorizedOrigin, 'origin'>;
+  translationCache!: EntityTable<TranslationCacheEntry, 'key'>;
+  translationUsage!: EntityTable<DailyUsageRecord, 'dateKey'>;
 
   constructor(name = 'yakou_local_db') {
     super(name);
@@ -54,6 +57,15 @@ export class YakouDatabase extends Dexie {
             }
           });
       });
+
+    // Schema v3: adds opt-in persistent translation cache & local daily usage counters
+    this.version(3).stores({
+      vocabulary: 'id, &dedupeKey, headword, reading, jlptLevel, *tags, createdAt, updatedAt',
+      settings: 'key',
+      authorizedOrigins: 'origin, enabledAt',
+      translationCache: 'key, providerId, createdAt, expiresAt',
+      translationUsage: 'dateKey',
+    });
   }
 }
 

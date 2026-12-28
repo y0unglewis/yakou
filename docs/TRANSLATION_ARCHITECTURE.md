@@ -1,43 +1,26 @@
-# Phase 2 Translation Architecture (Design Specification)
+# Phase 2 Translation Architecture (Implemented)
 
-Status: **Planned (not implemented in Phase 1.1).** All dictionary lookup, morphological analysis, furigana, Sino-Vietnamese readings, and vocabulary storage remain 100% functional without any translation provider.
+All dictionary lookup, morphological analysis, furigana, Sino-Vietnamese readings, and vocabulary storage remain 100% functional without any translation provider.
 
-## 1. Execution Principle
+## 1. Package Architecture (`@yakou/translation-engine`)
 
-Yakou distinguishes two separate user actions:
-1. **Local dictionary lookup** (instant, offline, zero network).
-2. **Contextual translation** (explicitly user-initiated, Phase 2).
+- `ChromeBuiltInProvider`: On-device Chrome Translator API adapter with independent `ja → vi` and `ja → en` availability checks, `available`/`downloadable`/`downloading`/`unavailable` handling, user-activation enforcement (`NotAllowedError` guard), `downloadprogress` reporting, sentence-aware chunking, cancellation, and `destroy()` teardown.
+- `GeminiProvider`: Official Gemini Developer API (`https://generativelanguage.googleapis.com` ONLY), `x-goog-api-key` header auth, dynamic `listModels` ranked Flash-Lite → Flash → other (no hardcoded outdated model IDs), structured JSON output validated by Zod, `<source_text>`/`<context>` prompt-injection data delimiters, no search/code-execution tools, timeout & cancellation, 1 transient retry for 5xx/network, immediate failure on HTTP `401`/`403`/`429` (no retry, no model rotation), and secret redaction.
+- `TranslationProviderRegistry`: Registers both providers and checks per-pair capabilities.
+- `TranslationOrchestrator`: Routes `built-in` (never calls Gemini), `gemini` (no silent fallback), and `hybrid` (Gemini first when consented + key present; explicit transparent fallback to Built-in for `translate` only).
+- `TranslationCache`: Schema/provider/model/operation/targets/context-aware keys, TTL expiry, bounded LRU/FIFO eviction, pluggable memory or Dexie v3 store (`translationCache`).
+- `QuotaManager`: Enforces daily cap, max input characters, max concurrency, and cooldown. Persists local counters in Dexie v3 (`translationUsage`), separating local estimated tokens from provider-reported `usageMetadata`.
+- `RequestDeduplicator`: Coalesces concurrent identical requests while isolating per-caller `AbortSignal` cancellation.
 
-TypeScript provider contracts live in [translation.ts](../packages/shared-types/src/translation.ts).
+## 2. Execution Contexts (Manifest V3)
 
-## 2. Interchangeable Providers
+- **MV3 Background Service Worker (`background.ts`):** Hosts `TranslationOrchestrator`, `GeminiProvider`, Dexie v3 cache/usage stores, and `chrome.storage.session` (`TRUSTED_CONTEXTS`). Rejects credential RPCs whenever `sender.tab` exists.
+- **Offscreen Document (`offscreen.html`):** Hosts `ChromeBuiltInProvider` because Chrome's `Translator` API is unavailable in Web Workers / MV3 Service Workers. Never receives Gemini credentials.
+- **Options Page (`options.html#translation`):** Dedicated Translation Settings page running `ChromeBuiltInProvider.downloadLanguagePair()` directly under user gesture activation, plus extension-only Gemini BYOK session key setup and optional host permission request (`https://generativelanguage.googleapis.com/*`).
+- **Yakou Studio Web (`apps/web`):** Built-in Translator workspace ONLY — intentionally contains **no** Gemini API key entry.
 
-### A. Built-in Mode (Chrome Built-in Translator API)
-- **Runtime capability detection:** Check `'Translator' in self` (and feature-detect legacy `self.ai?.translator` only if needed), calling `Translator.availability({ sourceLanguage: 'ja', targetLanguage })` for each pair (`ja → en` and `ja → vi`).
-- **Expected states:** `'available'`, `'downloadable'` (model download triggered only on explicit user click), `'unavailable-browser'`, `'unavailable-language-pair'`.
-- **Execution context:** Prefer trusted extension popup/options/offscreen document; never assume availability in all Chrome versions, OSes, or Vietnamese language pairs.
-- **No API key required;** on-device processing only.
+## 3. Client-Side Credential Limitations
 
-### B. Gemini Mode (Official Gemini API — Bring Your Own Key)
-- **Endpoint:** Official HTTPS endpoints only (`https://generativelanguage.googleapis.com/...`). Never use unofficial wrappers, scraping, or quota bypasses.
-- **Models:** User-selectable supported models; never claim a user's key is Free Tier without explicit verification.
-- **Credential storage:**
-  - Never embed developer API keys in source or builds.
-  - Never expose user keys to content scripts or webpages.
-  - Never write keys to `chrome.storage.sync`, logs, exports, or backups.
-  - Default: **session-only** (`chrome.storage.session`, memory cleared on browser close).
-  - Optional persistent mode: passphrase-encrypted local storage (`Web Crypto` PBKDF2 + AES-GCM) with clear disclosure of client-side threat-model limits.
-- **Consent:** Explicit confirmation before transmitting selected webpage text externally. Show destination provider and character count.
-
-### C. Hybrid Mode
-1. Check local dictionary and local IndexedDB translation cache first.
-2. Invoke Gemini BYOK for contextual translation / optional grammar notes only when user explicitly triggers it and has consented.
-3. Fall back to Chrome Built-in Translator only when explicitly configured by the user (never silent fallback to another external/paid API).
-4. On unavailable pair, offline status, rate limit, or error: preserve local dictionary results and display an honest status message.
-
-## 3. Caching, Quotas & Throttling
-
-Defaults defined in `DEFAULT_TRANSLATION_QUOTA` and `DEFAULT_TRANSLATION_CACHE_POLICY`:
-- **Local cache:** IndexedDB keyed by `(providerId, modelName, targetLanguage, normalizedText, contextHash)`, bounded (`maxEntries: 500`, `ttlDays: 30`), never includes credentials.
-- **Throttling:** Request deduplication, cooldown (`cooldownMs: 1200`), hard per-request character limit (`maxCharactersPerRequest: 600`), and user-configurable daily request cap (`maxRequestsPerDay: 50`).
-- **Zero recurring cost:** No backend proxy, no shared developer keys, and no automatic upgrades to paid services.
+- `chrome.storage.session` keeps Gemini keys in memory only for the browser session and restricts access to trusted extension contexts.
+- However, any user with DevTools access to their own extension process, or malware running inside the user's OS profile, can inspect active session state. Keys should be revoked promptly if compromised and restricted in Google AI Studio.
+- Yakou cannot verify whether a user's API key is on a free or paid billing tier. Users with billing enabled may incur charges.

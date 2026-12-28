@@ -28,3 +28,11 @@ Updated: 2026-12-28 (branch `feat/foundation-dictionary`, Phase 1.1)
 - **Human linguistic QA:** `0` entries are `human-reviewed`; PR #4 entries are `ai-generated` open drafts and seed entries are `ai-reviewed`.
 - **Kanji cache sizing:** `kanjiCache` (`maxKanjiShards: 8`) still accounted for `110` of `130` benchmark shard reads; increasing only the kanji cache (all 16 gzipped kanji shards total ~`528 kB`) could reduce cold/warm kanji I/O further if desired.
 - **Licensing review:** Pending owner license decision for `y0unglewis/japanese-vocabulary-database` code and legal review of CC BY-SA 4.0 data packaging with proprietary (`UNLICENSED`) Yakou source code.
+
+## Phase 2 — Hybrid Translation Engine (2026-12-28)
+
+**Completed:** `@yakou/translation-engine` (ChromeBuiltInProvider, GeminiProvider, registry, orchestrator, cache, quota, deduplicator); offscreen document host for Chrome Translator; session-only Gemini key (`chrome.storage.session`, trusted extension pages only); Translation settings tab; explicit Translate/Explain actions in the overlay; Studio Translate workspace (Built-in only, no key entry); Dexie v3 (translation cache + usage).
+
+**Verified:** 47/47 Vitest tests, 8-target typecheck, ESLint, production builds, 5/5 Playwright E2E, secret scan.
+
+**Not verified (blocked):** real Gemini calls (no user-owned test key supplied; set `YAKOU_TEST_GEMINI_API_KEY` and run `node scripts/benchmark-translation.mjs`); real on-device translation (Chromium reported both `ja->vi` and `ja->en` as `downloadable`, requiring a user-gesture model download).

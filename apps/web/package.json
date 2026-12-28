@@ -14,6 +14,7 @@
     "@yakou/dictionary": "workspace:*",
     "@yakou/shared-types": "workspace:*",
     "@yakou/storage": "workspace:*",
+    "@yakou/translation-engine": "workspace:*",
     "@yakou/ui": "workspace:*",
     "react": "^19.0.10",
     "react-dom": "^19.0.10"

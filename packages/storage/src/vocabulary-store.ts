@@ -83,6 +83,10 @@ export async function saveVocabulary(
     pos: input.pos,
     jlptLevel: input.jlptLevel,
     sentence: input.sentence,
+    translationVi: input.translationVi,
+    translationEn: input.translationEn,
+    translationProvider: input.translationProvider,
+    grammarNotes: input.grammarNotes,
     notes: input.notes,
     tags: [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))],
     source: input.source,
@@ -109,6 +113,12 @@ export async function updateVocabulary(
     ...(patch.viStatus !== undefined ? { viStatus: patch.viStatus } : {}),
     ...(patch.meaningsEn !== undefined ? { meaningsEn: patch.meaningsEn } : {}),
     ...(patch.sentence !== undefined ? { sentence: patch.sentence || undefined } : {}),
+    ...(patch.translationVi !== undefined ? { translationVi: patch.translationVi || undefined } : {}),
+    ...(patch.translationEn !== undefined ? { translationEn: patch.translationEn || undefined } : {}),
+    ...(patch.translationProvider !== undefined
+      ? { translationProvider: patch.translationProvider || undefined }
+      : {}),
+    ...(patch.grammarNotes !== undefined ? { grammarNotes: patch.grammarNotes || undefined } : {}),
     ...(patch.notes !== undefined ? { notes: patch.notes || undefined } : {}),
     ...(patch.tags !== undefined
       ? { tags: [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))] }

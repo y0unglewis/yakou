@@ -9,6 +9,7 @@ const PACKAGES = [
   'packages/shared-types',
   'packages/japanese-engine',
   'packages/dictionary',
+  'packages/translation-engine',
   'packages/storage',
   'packages/ui',
 ];

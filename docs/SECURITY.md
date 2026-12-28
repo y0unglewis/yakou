@@ -11,12 +11,12 @@
 - **Sensitive input guard**: Text selection ignores `input` (`password`, `email`, `tel`, `number`, `hidden`, sensitive `autocomplete`), `textarea`, `contenteditable`, and Yakou's own host element.
 - **Export safety**: JSON exports explicitly omit settings and reject any payload containing secret-like keys (`apiKey`, `geminiKey`, `secret`, `token`, `credentials`, `password`).
 
-## Phase 2 Gemini BYOK Policy (Design Contract)
+## Phase 2 Gemini BYOK Controls (Implemented)
 
-- Never embed developer API keys.
-- Never expose user API keys to content scripts or webpages.
-- Never store API keys in `chrome.storage.sync`, logs, exports, or backups.
-- Prefer `chrome.storage.session`; optional persistent storage must use passphrase-based client-side encryption with explicit explanation of client-side storage limits.
-- Require explicit user consent before transmitting selected page text to official Gemini HTTPS endpoints.
-- Enforce throttling, deduplication, user-defined quota limits, and no automatic paid fallback.
-- Never claim a Gemini key belongs to the Free Tier without verification.
+- Zero developer-embedded API keys; extension-only (`apps/web` has no Gemini key input).
+- Stored strictly in `chrome.storage.session` with `setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })`. Never `localStorage` or `chrome.storage.sync`.
+- Content scripts (`sender.tab` present) are strictly blocked from `SET_GEMINI_KEY`, `CLEAR_GEMINI_KEY`, `GET_GEMINI_KEY_STATUS`, `TEST_GEMINI_CONNECTION`, and `LIST_GEMINI_MODELS`.
+- `https://generativelanguage.googleapis.com/*` is requested via `optional_host_permissions` only when the user tests connection.
+- `redactSecrets()` strips API keys, `x-goog-api-key` headers, and `?key=` parameters from errors.
+- Selected text and optional context are wrapped in `<source_text>`/`<context>` delimiters and require explicit consent toggles before external transmission.
+- Exports (`exportVocabularyBundle`) export only `vocabulary` items — never settings, cache, usage, or credentials.

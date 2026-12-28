@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_TRANSLATION_SETTINGS, TranslationSettingsSchema } from './translation.js';
 
 export const ThemePreferenceSchema = z.enum(['dark', 'light', 'system']);
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
@@ -15,6 +16,7 @@ export const YakouSettingsSchema = z.object({
   captureSentenceByDefault: z.boolean().default(false),
   captureSourceUrlByDefault: z.boolean().default(false),
   popupMaxCandidates: z.number().int().min(1).max(10).default(5),
+  translation: TranslationSettingsSchema.default(DEFAULT_TRANSLATION_SETTINGS),
 });
 
 export type YakouSettings = z.infer<typeof YakouSettingsSchema>;
@@ -28,6 +30,12 @@ export const DEFAULT_YAKOU_SETTINGS: YakouSettings = {
   captureSentenceByDefault: false,
   captureSourceUrlByDefault: false,
   popupMaxCandidates: 5,
+  translation: {
+    ...DEFAULT_TRANSLATION_SETTINGS,
+    targets: [...DEFAULT_TRANSLATION_SETTINGS.targets],
+    quota: { ...DEFAULT_TRANSLATION_SETTINGS.quota },
+    cachePolicy: { ...DEFAULT_TRANSLATION_SETTINGS.cachePolicy },
+  },
 };
 
 export interface AuthorizedOrigin {

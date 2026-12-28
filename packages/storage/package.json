@@ -19,6 +19,7 @@
   "dependencies": {
     "@yakou/japanese-engine": "workspace:*",
     "@yakou/shared-types": "workspace:*",
+    "@yakou/translation-engine": "workspace:*",
     "dexie": "^4.0.11"
   }
 }

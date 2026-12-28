@@ -20,8 +20,9 @@ import {
   updateVocabulary,
 } from '@yakou/storage';
 import { VocabularyManagerView } from '@yakou/ui';
+import { TranslationSettingsPanel } from './TranslationSettingsPanel.js';
 
-type TabId = 'lexicon' | 'transfer' | 'settings';
+type TabId = 'lexicon' | 'translation' | 'transfer' | 'settings';
 
 function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
   if (pref === 'light') return 'light';
@@ -33,7 +34,9 @@ function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
 
 export function OptionsApp() {
   const [db] = useState(() => createYakouDatabase('yakou_extension_db'));
-  const [tab, setTab] = useState<TabId>('lexicon');
+  const [tab, setTab] = useState<TabId>(() =>
+    typeof location !== 'undefined' && location.hash === '#translation' ? 'translation' : 'lexicon',
+  );
   const [settings, setSettings] = useState<YakouSettings>(DEFAULT_YAKOU_SETTINGS);
   const [items, setItems] = useState<VocabularyItem[]>([]);
   const [manifest, setManifest] = useState<DictionaryManifest | null>(null);
@@ -146,6 +149,7 @@ export function OptionsApp() {
             {(
               [
                 ['lexicon', `${t.navLexicon} (${items.length})`],
+                ['translation', t.navTranslate],
                 ['transfer', t.navTransfer],
                 ['settings', t.navSettings],
               ] as Array<[TabId, string]>
@@ -155,6 +159,7 @@ export function OptionsApp() {
                 type="button"
                 className={tab === id ? 'yk-btn yk-btn-primary' : 'yk-btn'}
                 onClick={() => setTab(id)}
+                data-testid={`options-tab-${id}`}
               >
                 {label}
               </button>
@@ -179,6 +184,14 @@ export function OptionsApp() {
             locale={settings.locale}
             onUpdate={handleUpdateVocab}
             onDelete={handleDeleteVocab}
+          />
+        ) : null}
+
+        {tab === 'translation' ? (
+          <TranslationSettingsPanel
+            settings={settings.translation}
+            locale={settings.locale}
+            onUpdate={(translation) => handleUpdateSettings({ translation })}
           />
         ) : null}
 
@@ -317,12 +330,18 @@ export function OptionsApp() {
             ) : null}
 
             <section className="yk-entry-card" style={{ gap: 6 }}>
-              <h2 style={{ margin: 0, fontSize: 16 }}>Dịch thuật thông minh (Phase 2 — Dự kiến)</h2>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Dịch thuật lai (Phase 2)</h2>
               <div style={{ fontSize: 13, color: 'var(--yk-text-muted)' }}>
-                Kiến trúc nhà cung cấp đã được định nghĩa cho 3 chế độ:{' '}
-                <strong>Built-in (Chrome Translator API)</strong>,{' '}
-                <strong>Gemini BYOK</strong>, và <strong>Hybrid</strong>. Phase 1 chạy 100% cục bộ,
-                không gửi dữ liệu ra ngoài và không lưu khóa API.
+                Cấu hình <strong>Chrome Built-in Translator</strong>,{' '}
+                <strong>Gemini BYOK (session-only)</strong>, và <strong>Hybrid</strong> tại tab{' '}
+                <button
+                  type="button"
+                  className="yk-btn yk-btn-sm"
+                  onClick={() => setTab('translation')}
+                >
+                  {t.navTranslate}
+                </button>
+                .
               </div>
             </section>
           </div>

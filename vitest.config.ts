@@ -9,6 +9,10 @@ export default defineConfig({
       '@yakou/shared-types': path.resolve(__dirname, 'packages/shared-types/src/index.ts'),
       '@yakou/japanese-engine': path.resolve(__dirname, 'packages/japanese-engine/src/index.ts'),
       '@yakou/dictionary': path.resolve(__dirname, 'packages/dictionary/src/index.ts'),
+      '@yakou/translation-engine': path.resolve(
+        __dirname,
+        'packages/translation-engine/src/index.ts',
+      ),
       '@yakou/storage': path.resolve(__dirname, 'packages/storage/src/index.ts'),
       '@yakou/ui': path.resolve(__dirname, 'packages/ui/src/index.ts'),
       'react/jsx-dev-runtime': path.resolve(__dirname, 'apps/web/node_modules/react/jsx-dev-runtime.js'),

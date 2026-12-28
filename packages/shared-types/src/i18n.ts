@@ -62,6 +62,23 @@ export interface YakouMessages {
   originSeparationBody: string;
   localOnlyBadge: string;
   duplicateDetected: string;
+  navTranslate: string;
+  translateAction: string;
+  explainAction: string;
+  copyAction: string;
+  copiedNotice: string;
+  saveWithTranslation: string;
+  aiGeneratedBadge: string;
+  cachedBadge: string;
+  fallbackBadge: string;
+  grammarExplanationTitle: string;
+  nuanceLabel: string;
+  translationViLabel: string;
+  translationEnLabel: string;
+  consentRequiredError: string;
+  modeBuiltIn: string;
+  modeGemini: string;
+  modeHybrid: string;
 }
 
 const VI_MESSAGES: YakouMessages = {
@@ -128,6 +145,23 @@ const VI_MESSAGES: YakouMessages = {
     'Trình duyệt tách biệt IndexedDB theo nguồn (origin). Để đồng bộ kho từ từ Yakou Extension sang Yakou Studio, hãy xuất tệp JSON (phiên bản 1) rồi nhập tại đây.',
   localOnlyBadge: 'Cục bộ · Ngoại tuyến',
   duplicateDetected: 'Từ này đã có trong kho.',
+  navTranslate: 'Dịch thuật',
+  translateAction: 'Dịch',
+  explainAction: 'Giải thích ngữ pháp',
+  copyAction: 'Sao chép',
+  copiedNotice: 'Đã sao chép.',
+  saveWithTranslation: 'Lưu câu & bản dịch',
+  aiGeneratedBadge: 'AI tạo',
+  cachedBadge: 'Cache cục bộ',
+  fallbackBadge: 'Dự phòng Built-in',
+  grammarExplanationTitle: 'Phân tích ngữ pháp',
+  nuanceLabel: 'Sắc thái & lưu ý',
+  translationViLabel: 'Bản dịch tiếng Việt',
+  translationEnLabel: 'Bản dịch tiếng Anh',
+  consentRequiredError: 'Cần bật đồng ý gửi văn bản tới Gemini trong Cài đặt Dịch thuật.',
+  modeBuiltIn: 'Built-in (trên thiết bị)',
+  modeGemini: 'Gemini BYOK',
+  modeHybrid: 'Hybrid (Gemini + dự phòng Built-in)',
 };
 
 const EN_MESSAGES: YakouMessages = {
@@ -194,6 +228,23 @@ const EN_MESSAGES: YakouMessages = {
     'Browsers isolate IndexedDB per origin. To transfer vocabulary from Yakou Extension to Yakou Studio, export a versioned JSON (v1) bundle and import it here.',
   localOnlyBadge: 'Local · Offline',
   duplicateDetected: 'Already saved in your lexicon.',
+  navTranslate: 'Translation',
+  translateAction: 'Translate',
+  explainAction: 'Explain grammar',
+  copyAction: 'Copy',
+  copiedNotice: 'Copied.',
+  saveWithTranslation: 'Save sentence & translation',
+  aiGeneratedBadge: 'AI-generated',
+  cachedBadge: 'Local cache',
+  fallbackBadge: 'Built-in fallback',
+  grammarExplanationTitle: 'Grammar notes',
+  nuanceLabel: 'Nuance',
+  translationViLabel: 'Vietnamese translation',
+  translationEnLabel: 'English translation',
+  consentRequiredError: 'Enable Gemini external transfer consent in Translation Settings first.',
+  modeBuiltIn: 'Built-in (on-device)',
+  modeGemini: 'Gemini BYOK',
+  modeHybrid: 'Hybrid (Gemini + Built-in fallback)',
 };
 
 const JA_MESSAGES: YakouMessages = {
@@ -260,6 +311,23 @@ const JA_MESSAGES: YakouMessages = {
     'ブラウザはオリジンごとにIndexedDBを分離します。拡張機能からYakou Studioへ移行するには、JSON (v1) を出力してここで読み込んでください。',
   localOnlyBadge: 'ローカル・オフライン',
   duplicateDetected: 'すでに単語帳に保存されています。',
+  navTranslate: '翻訳',
+  translateAction: '翻訳',
+  explainAction: '文法解説',
+  copyAction: 'コピー',
+  copiedNotice: 'コピーしました。',
+  saveWithTranslation: '文と訳を保存',
+  aiGeneratedBadge: 'AI生成',
+  cachedBadge: 'キャッシュ',
+  fallbackBadge: 'Built-in切替',
+  grammarExplanationTitle: '文法ポイント',
+  nuanceLabel: 'ニュアンス',
+  translationViLabel: 'ベトナム語訳',
+  translationEnLabel: '英語訳',
+  consentRequiredError: '翻訳設定でGeminiへの送信同意を有効にしてください。',
+  modeBuiltIn: 'Built-in（端末内）',
+  modeGemini: 'Gemini BYOK',
+  modeHybrid: 'Hybrid（Gemini + Built-in予備）',
 };
 
 export const MESSAGES: Record<Locale, YakouMessages> = {
