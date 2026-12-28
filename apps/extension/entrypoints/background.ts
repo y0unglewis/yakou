@@ -3,15 +3,11 @@ import {
   DEFAULT_YAKOU_SETTINGS,
   RuntimeMessageSchema,
   TRUSTED_ONLY_MESSAGE_TYPES,
-  type OffscreenMessage,
-  type ProviderAvailability,
+  validateExtensionRuntimeSender,
+  validateTrustedExtensionSender,
   type RuntimeMessage,
   type RuntimeResponse,
-  type TranslationProvider,
-  type TranslationProviderOptions,
-  type TranslationRequest,
   type TranslationResult,
-  type TranslationTargetLanguage,
 } from '@yakou/shared-types';
 import {
   checkDuplicate,
@@ -24,6 +20,8 @@ import {
   updateSettings,
 } from '@yakou/storage';
 import {
+  buildTranslationCacheKey,
+  estimateTokens,
   GEMINI_API_ORIGIN,
   GeminiProvider,
   QuotaManager,
@@ -36,7 +34,6 @@ import {
 
 const OVERLAY_SCRIPT_FILE = 'content-scripts/yakou-overlay.js';
 const DYNAMIC_SCRIPT_PREFIX = 'yakou-origin-';
-const OFFSCREEN_DOC_URL = 'offscreen.html';
 const GEMINI_SESSION_KEY_NAME = 'yakou_gemini_session_key';
 const GEMINI_HOST_PATTERN = `${GEMINI_API_ORIGIN}/*`;
 
@@ -48,91 +45,6 @@ function toScriptId(origin: string): string {
 function isWebUrl(url: string | undefined): boolean {
   if (!url) return false;
   return url.startsWith('http://') || url.startsWith('https://');
-}
-
-let creatingOffscreen: Promise<void> | null = null;
-async function ensureOffscreenDocument(): Promise<void> {
-  const runtimeWithContexts = chrome.runtime as typeof chrome.runtime & {
-    getContexts?: (filter: { contextTypes: string[]; documentUrls?: string[] }) => Promise<unknown[]>;
-  };
-  if (typeof runtimeWithContexts.getContexts === 'function') {
-    const existing = await runtimeWithContexts.getContexts({
-      contextTypes: ['OFFSCREEN_DOCUMENT'],
-      documentUrls: [chrome.runtime.getURL(OFFSCREEN_DOC_URL)],
-    });
-    if (existing.length > 0) return;
-  }
-
-  if (creatingOffscreen) {
-    await creatingOffscreen;
-    return;
-  }
-
-  creatingOffscreen = chrome.offscreen
-    .createDocument({
-      url: OFFSCREEN_DOC_URL,
-      reasons: [chrome.offscreen.Reason.DOM_PARSER],
-      justification: 'Run Chrome Built-in Translator API in a document context (unsupported in Service Worker).',
-    })
-    .catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/single offscreen document/i.test(msg)) {
-        throw err;
-      }
-    })
-    .finally(() => {
-      creatingOffscreen = null;
-    });
-
-  await creatingOffscreen;
-}
-
-async function sendToOffscreen<T>(msg: OffscreenMessage): Promise<RuntimeResponse<T>> {
-  await ensureOffscreenDocument();
-  return chrome.runtime.sendMessage(msg);
-}
-
-class OffscreenBuiltInAdapter implements TranslationProvider {
-  readonly id = 'chrome-built-in-translator' as const;
-
-  async checkAvailability(targetLanguage: TranslationTargetLanguage): Promise<ProviderAvailability> {
-    try {
-      const res = await sendToOffscreen<ProviderAvailability>({
-        target: 'offscreen',
-        type: 'OFFSCREEN_BUILTIN_CHECK',
-        targetLanguage,
-      });
-      if (res.ok) return res.data;
-      return { providerId: this.id, status: 'unavailable-browser', reason: res.error };
-    } catch (err) {
-      return {
-        providerId: this.id,
-        status: 'unavailable-browser',
-        reason: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }
-
-  async translate(
-    request: TranslationRequest,
-    _options?: TranslationProviderOptions,
-  ): Promise<TranslationResult> {
-    const res = await sendToOffscreen<TranslationResult>({
-      target: 'offscreen',
-      type: 'OFFSCREEN_BUILTIN_TRANSLATE',
-      text: request.text,
-      targets: request.targets,
-      requestId: request.requestId,
-    });
-    if (!res.ok) {
-      throw new TranslationError(
-        (res.code as TranslationError['code']) || 'PROVIDER_ERROR',
-        res.error,
-        { providerId: this.id },
-      );
-    }
-    return res.data;
-  }
 }
 
 async function getSessionGeminiKey(): Promise<string | null> {
@@ -175,7 +87,9 @@ export default defineBackground(() => {
     maxKanjiShards: 8,
   });
 
-  const builtInAdapter = new OffscreenBuiltInAdapter();
+  // Chrome Built-in Translator runs directly inside user-gesture document contexts
+  // (overlay on secure pages, popup.html, options.html) — never in the Service Worker
+  // or a misused offscreen document. Background hosts Gemini BYOK only.
   const geminiProvider = new GeminiProvider({
     getApiKey: async () => {
       const hasHost = await chrome.permissions.contains({ origins: [GEMINI_HOST_PATTERN] });
@@ -190,10 +104,7 @@ export default defineBackground(() => {
     },
   });
 
-  const registry = new TranslationProviderRegistry()
-    .register(builtInAdapter)
-    .register(geminiProvider);
-
+  const registry = new TranslationProviderRegistry().register(geminiProvider);
   const cache = new TranslationCache(new DexieTranslationCacheStore(db));
   const quota = new QuotaManager(new DexieQuotaUsageStore(db));
   const orchestrator = new TranslationOrchestrator({ registry, cache, quota });
@@ -201,7 +112,7 @@ export default defineBackground(() => {
   async function handleMessage(msg: RuntimeMessage): Promise<RuntimeResponse> {
     switch (msg.type) {
       case 'PING':
-        return { ok: true, data: { status: 'ready', version: '0.2.0' } };
+        return { ok: true, data: { status: 'ready', version: '0.2.1' } };
 
       case 'LOOKUP_TEXT': {
         const result = await dictEngine.lookup(msg.text, { limit: msg.limit ?? 5 });
@@ -304,10 +215,36 @@ export default defineBackground(() => {
       case 'TRANSLATE_TEXT':
       case 'EXPLAIN_TEXT': {
         const settings = await getSettings(db);
-        const reqId = msg.requestId ?? `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        const mode = settings.translation.mode;
+        const canFallbackToBuiltIn =
+          msg.type === 'TRANSLATE_TEXT' &&
+          mode === 'hybrid' &&
+          settings.translation.hybridFallbackToBuiltIn;
+
+        if (mode === 'built-in') {
+          if (msg.type === 'EXPLAIN_TEXT') {
+            return {
+              ok: false,
+              code: 'UNSUPPORTED_OPERATION',
+              fallbackEligible: false,
+              error: 'Chế độ Built-in chỉ hỗ trợ dịch văn bản, không hỗ trợ giải thích ngữ pháp.',
+            };
+          }
+          return {
+            ok: false,
+            code: 'USE_DOCUMENT_BUILTIN',
+            fallbackEligible: true,
+            error: 'Chế độ Built-in chạy trực tiếp trong tài liệu trình duyệt (không qua Service Worker).',
+          };
+        }
+
+        const reqId =
+          msg.requestId ??
+          `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
         const controller = new AbortController();
         activeControllers.set(reqId, controller);
         try {
+          // Run Gemini branch in background; caller handles document-context Built-in fallback transparently.
           const res = await orchestrator.execute(
             {
               text: msg.text,
@@ -320,10 +257,27 @@ export default defineBackground(() => {
               model: settings.translation.geminiModel || undefined,
               requestId: reqId,
             },
-            settings.translation,
+            { ...settings.translation, mode: 'gemini' },
             { signal: controller.signal },
           );
-          return { ok: true, data: res };
+          return { ok: true, data: { ...res, mode } };
+        } catch (err) {
+          if (err instanceof TranslationError && err.code === 'CANCELLED') {
+            return {
+              ok: false,
+              code: 'CANCELLED',
+              fallbackEligible: false,
+              error: err.message,
+            };
+          }
+          const rawErr = err instanceof Error ? err.message : 'Internal translation error.';
+          const code = err instanceof TranslationError ? err.code : undefined;
+          return {
+            ok: false,
+            code,
+            fallbackEligible: canFallbackToBuiltIn,
+            error: redactSecrets(rawErr),
+          };
         } finally {
           activeControllers.delete(reqId);
         }
@@ -337,6 +291,70 @@ export default defineBackground(() => {
           return { ok: true, data: { cancelled: true } };
         }
         return { ok: true, data: { cancelled: false } };
+      }
+
+      case 'GET_CACHED_TRANSLATION': {
+        const settings = await getSettings(db);
+        orchestrator.applySettings(settings.translation);
+        if (!settings.translation.cacheEnabled) {
+          return { ok: true, data: null };
+        }
+        const key = buildTranslationCacheKey({
+          providerId: 'chrome-built-in-translator',
+          modelName: 'chrome-on-device',
+          operation: 'translate',
+          targets: msg.targets,
+          text: msg.text,
+        });
+        const cached = await cache.get(key);
+        if (cached) {
+          await quota.recordCacheHit();
+          return { ok: true, data: cached };
+        }
+        return { ok: true, data: null };
+      }
+
+      case 'STORE_CACHED_TRANSLATION': {
+        const settings = await getSettings(db);
+        orchestrator.applySettings(settings.translation);
+        const outCombined = [msg.translationVi ?? '', msg.translationEn ?? ''].join(' ').trim();
+        const usage = {
+          estimatedInputTokens: msg.estimatedInputTokens ?? estimateTokens(msg.text),
+          estimatedOutputTokens: msg.estimatedOutputTokens ?? estimateTokens(outCombined),
+        };
+        const result: TranslationResult = {
+          providerId: 'chrome-built-in-translator',
+          mode: settings.translation.mode === 'hybrid' ? 'hybrid' : 'built-in',
+          operation: 'translate',
+          modelName: 'chrome-on-device',
+          ...(msg.translationVi !== undefined ? { translationVi: msg.translationVi } : {}),
+          ...(msg.translationEn !== undefined ? { translationEn: msg.translationEn } : {}),
+          ...(msg.partialErrors && Object.keys(msg.partialErrors).length > 0
+            ? { partialErrors: msg.partialErrors }
+            : {}),
+          cached: false,
+          fallbackUsed: false,
+          elapsedMs: msg.elapsedMs,
+          usage,
+          aiGenerated: true,
+        };
+        if (!result.partialErrors && settings.translation.cacheEnabled) {
+          const key = buildTranslationCacheKey({
+            providerId: 'chrome-built-in-translator',
+            modelName: 'chrome-on-device',
+            operation: 'translate',
+            targets: msg.targets,
+            text: msg.text,
+          });
+          await cache.set(key, result);
+        }
+        await quota.recordSuccess(usage);
+        return { ok: true, data: { stored: true } };
+      }
+
+      case 'RECORD_BUILTIN_FAILURE': {
+        await quota.recordFailure();
+        return { ok: true, data: { recorded: true } };
       }
 
       case 'GET_TRANSLATION_CAPABILITIES': {
@@ -416,17 +434,9 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((rawMessage: unknown, sender, sendResponse) => {
-    // Ignore internal offscreen-directed messages
-    if (
-      rawMessage &&
-      typeof rawMessage === 'object' &&
-      (rawMessage as { target?: string }).target === 'offscreen'
-    ) {
-      return false;
-    }
-
-    if (sender.id !== chrome.runtime.id) {
-      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+    const senderCheck = validateExtensionRuntimeSender(sender, chrome.runtime.id);
+    if (!senderCheck.valid) {
+      sendResponse({ ok: false, code: 'FORBIDDEN', error: 'Unauthorized sender.' });
       return false;
     }
 
@@ -439,18 +449,18 @@ export default defineBackground(() => {
       return false;
     }
 
-    // Strict isolation: content scripts (sender.tab present) can NEVER touch Gemini credentials!
-    // Trusted = sent from a document hosted at our own chrome-extension:// origin (popup/options).
-    // Content scripts report the web page URL as sender.url, even though sender.id matches.
-    const isTrustedExtensionPage =
-      typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
-    if (TRUSTED_ONLY_MESSAGE_TYPES.has(parsed.data.type) && !isTrustedExtensionPage) {
-      sendResponse({
-        ok: false,
-        code: 'FORBIDDEN',
-        error: 'Credential management is restricted to trusted extension pages.',
-      });
-      return false;
+    // Strict credential isolation: only top-level options.html / popup.html from our exact
+    // chrome-extension://<id> origin may call credential-management RPCs.
+    if (TRUSTED_ONLY_MESSAGE_TYPES.has(parsed.data.type)) {
+      const trustedCheck = validateTrustedExtensionSender(sender, chrome.runtime.id);
+      if (!trustedCheck.trusted) {
+        sendResponse({
+          ok: false,
+          code: 'FORBIDDEN',
+          error: 'Credential management is restricted to trusted extension pages.',
+        });
+        return false;
+      }
     }
 
     handleMessage(parsed.data)

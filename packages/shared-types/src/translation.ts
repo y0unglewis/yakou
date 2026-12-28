@@ -23,6 +23,7 @@ export interface TranslationUsage {
   estimatedOutputTokens: number;
   reportedPromptTokens?: number;
   reportedCandidatesTokens?: number;
+  reportedThoughtsTokens?: number;
   reportedTotalTokens?: number;
 }
 
@@ -45,6 +46,7 @@ export interface TranslationResult {
   modelName?: string;
   translationVi?: string;
   translationEn?: string;
+  partialErrors?: Partial<Record<TranslationTargetLanguage, string>>;
   grammarPoints?: GrammarPoint[];
   nuanceNotes?: string;
   summary?: string;
@@ -202,6 +204,7 @@ export interface TranslationUsageSnapshot {
   estimatedOutputTokens: number;
   reportedPromptTokens: number;
   reportedCandidatesTokens: number;
+  reportedThoughtsTokens: number;
   reportedTotalTokens: number;
   cacheEntries: number;
 }

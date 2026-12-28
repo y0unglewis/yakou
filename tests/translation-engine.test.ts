@@ -3,6 +3,7 @@ import {
   buildTranslationCacheKey,
   ChromeBuiltInProvider,
   GeminiProvider,
+  MemoryQuotaUsageStore,
   QuotaManager,
   RequestDeduplicator,
   TranslationCache,
@@ -103,6 +104,28 @@ describe('ChromeBuiltInProvider', () => {
       code: 'NEEDS_USER_ACTIVATION',
     });
   });
+
+  it('returns working translation with partialErrors when one target pair fails', async () => {
+    const mockApi: ChromeTranslatorGlobal = {
+      availability: async ({ targetLanguage }) =>
+        targetLanguage === 'en' ? 'available' : 'unavailable',
+      create: async ({ targetLanguage }) => ({
+        translate: async (text) => `[${targetLanguage}] ${text}`,
+        destroy: vi.fn(),
+      }),
+    };
+    const provider = new ChromeBuiltInProvider({ translatorApi: mockApi });
+    const res = await provider.translate({
+      text: 'おはようございます。',
+      sourceLanguage: 'ja',
+      targets: ['vi', 'en'],
+      operation: 'translate',
+      userConsentedToExternalTransfer: false,
+    });
+    expect(res.translationEn).toBe('[en] おはようございます。');
+    expect(res.translationVi).toBeUndefined();
+    expect(res.partialErrors?.vi).toBeTruthy();
+  });
 });
 
 describe('GeminiProvider (mocked official HTTP responses)', () => {
@@ -151,7 +174,12 @@ describe('GeminiProvider (mocked official HTTP responses)', () => {
               },
             },
           ],
-          usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 22, totalTokenCount: 62 },
+          usageMetadata: {
+            promptTokenCount: 40,
+            candidatesTokenCount: 22,
+            thoughtsTokenCount: 15,
+            totalTokenCount: 77,
+          },
         }),
         { status: 200 },
       ),
@@ -170,7 +198,15 @@ describe('GeminiProvider (mocked official HTTP responses)', () => {
     });
     expect(res.translationVi).toBe('Tôi không định từ bỏ.');
     expect(res.translationEn).toBe("I don't plan to give up.");
-    expect(res.usage?.reportedTotalTokens).toBe(62);
+    expect(res.usage?.reportedThoughtsTokens).toBe(15);
+    expect(res.usage?.reportedTotalTokens).toBe(77);
+
+    // Verify thoughtsTokenCount aggregates in QuotaManager
+    const qm = new QuotaManager();
+    await qm.recordSuccess(res.usage);
+    const snap = await qm.getSnapshot();
+    expect(snap.reportedThoughtsTokens).toBe(15);
+    expect(snap.reportedTotalTokens).toBe(77);
   });
 
   it('maps HTTP 401, 403, 429 (no retry!), 5xx (1 retry), and malformed JSON cleanly', async () => {
@@ -411,5 +447,164 @@ describe('Cache, Deduplication, Quota & Orchestrator routing', () => {
     expect(hybrid.fallbackUsed).toBe(true);
     expect(hybrid.providerId).toBe('chrome-built-in-translator');
     expect(hybrid.fallbackReason).toContain('429');
+  });
+
+  it('prevents concurrent quota races and persists usage across QuotaManager restarts', async () => {
+    const sharedStore = new MemoryQuotaUsageStore();
+    const quota1 = new QuotaManager(sharedStore, {
+      maxRequestsPerDay: 2,
+      maxCharactersPerRequest: 200,
+      maxOutputTokens: 256,
+      maxConcurrent: 5,
+      cooldownMs: 0,
+    });
+
+    const attempts = await Promise.allSettled([
+      quota1.acquire({ isExternal: true }),
+      quota1.acquire({ isExternal: true }),
+      quota1.acquire({ isExternal: true }),
+      quota1.acquire({ isExternal: true }),
+      quota1.acquire({ isExternal: true }),
+    ]);
+
+    const fulfilled = attempts.filter((a) => a.status === 'fulfilled');
+    const rejected = attempts.filter((a) => a.status === 'rejected');
+    expect(fulfilled).toHaveLength(2);
+    expect(rejected).toHaveLength(3);
+    for (const f of fulfilled) {
+      if (f.status === 'fulfilled') f.value();
+    }
+    expect((await quota1.getSnapshot()).requestsToday).toBe(2);
+
+    // Simulate MV3 service worker restart with a brand new QuotaManager on the same store
+    const quota2 = new QuotaManager(sharedStore, {
+      maxRequestsPerDay: 2,
+      maxCharactersPerRequest: 200,
+      maxOutputTokens: 256,
+      maxConcurrent: 5,
+      cooldownMs: 0,
+    });
+    await expect(quota2.acquire({ isExternal: true })).rejects.toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+    });
+  });
+
+  it('aborts underlying deduplicated request only when all subscribers cancel', async () => {
+    const dedup = new RequestDeduplicator();
+    let underlyingAborted = false;
+    const executor = (signal: AbortSignal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          underlyingAborted = true;
+          reject(new TranslationError('CANCELLED', 'aborted'));
+        });
+      });
+
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const p1 = dedup.run('shared', executor, c1.signal);
+    const p2 = dedup.run('shared', executor, c2.signal);
+
+    c1.abort();
+    await expect(p1).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(underlyingAborted).toBe(false);
+
+    c2.abort();
+    await expect(p2).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(underlyingAborted).toBe(true);
+  });
+
+  it('blocks cached Gemini results when consent is revoked or credentials are removed and accounts failures', async () => {
+    let hasKey = true;
+    let shouldFail = false;
+    const geminiCall = vi.fn(async () => {
+      if (shouldFail) throw new TranslationError('SERVER_ERROR', 'boom');
+      return {
+        providerId: 'gemini-byok' as const,
+        mode: 'gemini' as const,
+        operation: 'translate' as const,
+        modelName: 'm1',
+        translationVi: 'con mèo',
+        cached: false,
+        fallbackUsed: false,
+        elapsedMs: 12,
+        aiGenerated: true as const,
+      };
+    });
+    const registry = new TranslationProviderRegistry().register({
+      id: 'gemini-byok',
+      checkAvailability: async () =>
+        hasKey
+          ? { providerId: 'gemini-byok', status: 'available' }
+          : { providerId: 'gemini-byok', status: 'missing-api-key' },
+      translate: geminiCall,
+    });
+    const orchestrator = new TranslationOrchestrator({ registry });
+
+    // Prime cache with consent + key
+    const first = await orchestrator.execute(
+      { text: '猫', sourceLanguage: 'ja', targets: ['vi'], operation: 'translate', userConsentedToExternalTransfer: true },
+      makeSettings({ mode: 'gemini', externalAiConsent: true, geminiModel: 'm1' }),
+    );
+    expect(first.cached).toBe(false);
+    expect(first.translationVi).toBe('con mèo');
+
+    // Valid consent + key serves cache
+    const second = await orchestrator.execute(
+      { text: '猫', sourceLanguage: 'ja', targets: ['vi'], operation: 'translate', userConsentedToExternalTransfer: true },
+      makeSettings({ mode: 'gemini', externalAiConsent: true, geminiModel: 'm1' }),
+    );
+    expect(second.cached).toBe(true);
+
+    // Revoke consent -> MUST NOT serve cached Gemini entry
+    await expect(
+      orchestrator.execute(
+        { text: '猫', sourceLanguage: 'ja', targets: ['vi'], operation: 'translate', userConsentedToExternalTransfer: false },
+        makeSettings({ mode: 'gemini', externalAiConsent: false, geminiModel: 'm1' }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONSENT_REQUIRED' });
+
+    // Restore consent, remove API key -> MUST NOT serve cached Gemini entry
+    hasKey = false;
+    await expect(
+      orchestrator.execute(
+        { text: '猫', sourceLanguage: 'ja', targets: ['vi'], operation: 'translate', userConsentedToExternalTransfer: true },
+        makeSettings({ mode: 'gemini', externalAiConsent: true, geminiModel: 'm1' }),
+      ),
+    ).rejects.toMatchObject({ code: 'MISSING_API_KEY' });
+
+    // Restore key & verify failed request accounting
+    hasKey = true;
+    shouldFail = true;
+    await expect(
+      orchestrator.execute(
+        { text: '魚', sourceLanguage: 'ja', targets: ['vi'], operation: 'translate', userConsentedToExternalTransfer: true },
+        makeSettings({ mode: 'gemini', externalAiConsent: true, geminiModel: 'm1' }),
+      ),
+    ).rejects.toMatchObject({ code: 'SERVER_ERROR' });
+
+    const snap = await orchestrator.getUsageSnapshot();
+    expect(snap.successfulRequests).toBe(1);
+    expect(snap.failedRequests).toBe(1);
+    expect(snap.cacheHits).toBe(1);
+  });
+
+  it('invalidates cache key when context transmission changes', () => {
+    const kNoCtx = buildTranslationCacheKey({
+      providerId: 'gemini-byok',
+      modelName: 'm1',
+      operation: 'translate',
+      targets: ['vi'],
+      text: '食べる',
+    });
+    const kWithCtx = buildTranslationCacheKey({
+      providerId: 'gemini-byok',
+      modelName: 'm1',
+      operation: 'translate',
+      targets: ['vi'],
+      text: '食べる',
+      contextSentence: '朝ごはんを食べる。',
+    });
+    expect(kNoCtx).not.toBe(kWithCtx);
   });
 });

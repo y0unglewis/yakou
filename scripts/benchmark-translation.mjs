@@ -95,10 +95,12 @@ let realGemini = {
 
 if (envKey) {
   const provider = new GeminiProvider({ getApiKey: async () => envKey });
-  const models = await provider.listModels(envKey);
-  const chosenModel = process.env.YAKOU_TEST_GEMINI_MODEL?.trim() || models[0]?.id;
+  const chosenModel = process.env.YAKOU_TEST_GEMINI_MODEL?.trim();
   if (!chosenModel) {
-    realGemini = { executed: false, reason: 'No generateContent-capable models returned by API.' };
+    realGemini = {
+      executed: false,
+      reason: 'Skipped: set explicit YAKOU_TEST_GEMINI_MODEL (no auto-selection of models).',
+    };
   } else {
     const sample = examples.slice(0, 3);
     const results = [];

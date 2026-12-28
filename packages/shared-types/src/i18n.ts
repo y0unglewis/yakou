@@ -108,7 +108,7 @@ const VI_MESSAGES: YakouMessages = {
   kanjiVariantLabel: 'Biến thể',
   deinflectedFrom: 'Biến thể từ',
   sentenceNotice:
-    'Bạn đang chọn một câu. Phase 1 tách từ và tra từ điển cục bộ; dịch câu ngữ cảnh sẽ có ở Phase 2.',
+    'Bạn đang chọn một câu. Tra từ điển cục bộ tách từ tự động; nhấn nút Dịch để dịch câu theo chế độ bạn đã chọn.',
   sentenceTokensLabel: 'Các từ trong câu',
   notFoundTitle: 'Không tìm thấy trong từ điển cục bộ',
   notFoundBody: 'Hãy thử chọn từ ngắn hơn hoặc kiểm tra dạng gốc của từ.',
@@ -191,7 +191,7 @@ const EN_MESSAGES: YakouMessages = {
   kanjiVariantLabel: 'Variant',
   deinflectedFrom: 'Inflected from',
   sentenceNotice:
-    'Selection looks like a sentence. Phase 1 tokenizes and looks up words locally; contextual sentence translation arrives in Phase 2.',
+    'Selection looks like a sentence. Local lookup tokenizes words automatically; click Translate for sentence translation.',
   sentenceTokensLabel: 'Tokens in sentence',
   notFoundTitle: 'Not found in local dictionary',
   notFoundBody: 'Try selecting a shorter span or checking the base dictionary form.',
@@ -274,7 +274,7 @@ const JA_MESSAGES: YakouMessages = {
   kanjiVariantLabel: '異体字',
   deinflectedFrom: '活用元',
   sentenceNotice:
-    '文が選択されています。Phase 1はローカル形態素分割と単語検索を行います。文脈翻訳はPhase 2で追加予定です。',
+    '文が選択されています。ローカル辞書は単語を分割表示します。文全体の翻訳は「翻訳」ボタンを押してください。',
   sentenceTokensLabel: '文中の単語',
   notFoundTitle: 'ローカル辞書に見つかりません',
   notFoundBody: 'より短い範囲を選択するか、辞書形を確認してください。',

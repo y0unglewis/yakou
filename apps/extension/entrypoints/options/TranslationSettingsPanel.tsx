@@ -140,16 +140,19 @@ export function TranslationSettingsPanel({
         return;
       }
       setModels(res.data.models);
-      const preferred =
-        settings.geminiModel && res.data.selectedModelAvailable
-          ? settings.geminiModel
-          : res.data.models[0]?.id ?? '';
-      if (preferred && preferred !== settings.geminiModel) {
-        await onUpdate({ ...settings, geminiModel: preferred });
+      // Never auto-select a model — require explicit user choice so users verify billing/tier first.
+      if (settings.geminiModel && res.data.selectedModelAvailable) {
+        setNotice(
+          `Kết nối thành công (${res.data.models.length} mô hình hỗ trợ generateContent). Mô hình "${settings.geminiModel}" khả dụng.`,
+        );
+      } else {
+        if (settings.geminiModel && !res.data.selectedModelAvailable) {
+          await onUpdate({ ...settings, geminiModel: '' });
+        }
+        setNotice(
+          `Kết nối thành công (${res.data.models.length} mô hình hỗ trợ generateContent). Vui lòng chọn mô hình thủ công và kiểm tra hạn mức/billing trên Google AI Studio.`,
+        );
       }
-      setNotice(
-        `Kết nối thành công (${res.data.models.length} mô hình hỗ trợ generateContent). Hãy kiểm tra hạn mức/billing trên Google AI Studio.`,
-      );
     } finally {
       setBusy(false);
     }
@@ -338,7 +341,9 @@ export function TranslationSettingsPanel({
               style={{ flex: 1, minWidth: 220 }}
               value={settings.geminiModel}
               onChange={(e) => void onUpdate({ ...settings, geminiModel: e.target.value })}
+              data-testid="gemini-model-select"
             >
+              <option value="">-- Chọn mô hình thủ công (kiểm tra billing trước) --</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.id} {m.recommendedTier === 'flash-lite' ? '(Flash-Lite)' : m.recommendedTier === 'flash' ? '(Flash)' : ''}
@@ -353,6 +358,7 @@ export function TranslationSettingsPanel({
               value={settings.geminiModel}
               onChange={(e) => void onUpdate({ ...settings, geminiModel: e.target.value })}
               placeholder="Tên mô hình (tải qua Kiểm tra kết nối)"
+              data-testid="gemini-model-input"
             />
           )}
         </div>
@@ -460,8 +466,14 @@ export function TranslationSettingsPanel({
               Token ước tính cục bộ: in <strong>{usage.estimatedInputTokens}</strong> / out{' '}
               <strong>{usage.estimatedOutputTokens}</strong> · Token từ provider báo cáo: prompt{' '}
               <strong>{usage.reportedPromptTokens}</strong> / output{' '}
-              <strong>{usage.reportedCandidatesTokens}</strong> (tổng{' '}
-              <strong>{usage.reportedTotalTokens}</strong>)
+              <strong>{usage.reportedCandidatesTokens}</strong>
+              {(usage.reportedThoughtsTokens ?? 0) > 0 ? (
+                <>
+                  {' '}
+                  / thoughts <strong>{usage.reportedThoughtsTokens}</strong>
+                </>
+              ) : null}{' '}
+              (tổng <strong>{usage.reportedTotalTokens}</strong>)
             </div>
             <div className="yk-provenance">
               Bộ đếm cục bộ chỉ phục vụ kiểm soát cá nhân, không phải hạn mức chính thức từ Google.

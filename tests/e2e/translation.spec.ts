@@ -109,7 +109,19 @@ test('Real browser Chrome Built-in Translator API capability probe & Web Studio 
   }
 });
 
-test('Extension Phase 2: Translation settings, session key isolation, consent & content-script credential rejection', async () => {
+test('Production manifest audit: zero offscreen permission, minimal MV3 permissions & no remote code', async () => {
+  test.skip(!fs.existsSync(EXT_DIR), 'Extension build directory not found.');
+  const manifestPath = path.join(EXT_DIR, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+  expect(manifest.permissions).toEqual(['storage', 'activeTab', 'scripting']);
+  expect(manifest.permissions).not.toContain('offscreen');
+  expect(manifest.host_permissions ?? []).toEqual([]);
+  expect(manifest.content_scripts ?? []).toEqual([]);
+  expect(fs.existsSync(path.join(EXT_DIR, 'offscreen.html'))).toBe(false);
+});
+
+test('Extension Phase 2.1: Translation settings, session key isolation, content-script credential attack & Lexicon round-trip', async () => {
   test.skip(!fs.existsSync(EXT_DIR), 'Extension build directory not found.');
 
   const tempExtDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yakou-p2-ext-'));
@@ -146,6 +158,9 @@ test('Extension Phase 2: Translation settings, session key isolation, consent & 
     await expect(optPage.getByTestId('translation-settings-panel')).toBeVisible();
     await expect(optPage.getByTestId('gemini-key-status')).toContainText('Chưa cấu hình');
 
+    // Verify geminiModel is NOT auto-populated when unconfigured
+    expect(await optPage.getByTestId('gemini-model-input').inputValue()).toBe('');
+
     // Save a dummy session-only key (NOT a real key!) and verify input clears + key never echoed
     const dummyKey = 'test-session-only-value-0001';
     await optPage.getByTestId('gemini-key-input').fill(dummyKey);
@@ -154,16 +169,56 @@ test('Extension Phase 2: Translation settings, session key isolation, consent & 
     expect(await optPage.getByTestId('gemini-key-input').inputValue()).toBe('');
     expect(await optPage.content()).not.toContain(dummyKey);
 
-    // Clear key immediately
+    // 2. Real content-script credential attack test (isolated world on web page!)
+    // Background MUST reject ALL credential RPCs from sender.tab / web page URLs.
+    const articlePage = await context.newPage();
+    await articlePage.goto(server.url);
+    const attackResults = await sw.evaluate(async (url: string) => {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find((t) => t.url?.startsWith(url));
+      if (!tab?.id) throw new Error('Tab missing');
+      const [execRes] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'ISOLATED',
+        func: async () => {
+          const attacks = [
+            { type: 'GET_GEMINI_KEY_STATUS' },
+            { type: 'SET_GEMINI_KEY', apiKey: 'attacker-injected-key-9999' },
+            { type: 'CLEAR_GEMINI_KEY' },
+            { type: 'TEST_GEMINI_CONNECTION', model: 'gemini-2.5-flash-lite' },
+            { type: 'LIST_GEMINI_MODELS' },
+            { type: 'STORE_CACHED_TRANSLATION', text: '猫', targets: ['vi'], elapsedMs: 1, apiKey: 'extra' },
+          ];
+          const out: Array<{ type: string; ok: boolean; code?: string }> = [];
+          for (const msg of attacks) {
+            const res = await chrome.runtime.sendMessage(msg);
+            out.push({ type: msg.type, ok: Boolean(res?.ok), code: res?.code });
+          }
+          return out;
+        },
+      });
+      return execRes?.result as Array<{ type: string; ok: boolean; code?: string }>;
+    }, server.url);
+
+    for (const r of attackResults) {
+      expect(r.ok).toBe(false);
+      if (r.type !== 'STORE_CACHED_TRANSLATION') {
+        expect(r.code).toBe('FORBIDDEN');
+      }
+    }
+
+    // Confirm session key was NOT cleared or overwritten by the content-script attack!
+    await optPage.reload();
+    await optPage.getByTestId('options-tab-translation').click();
+    await expect(optPage.getByTestId('gemini-key-status')).toContainText('Đã lưu trong phiên');
+
+    // Clear key legitimately from trusted Options page
     await optPage.getByTestId('gemini-key-clear-btn').click();
     await expect(optPage.getByTestId('gemini-key-status')).toContainText('Chưa cấu hình');
 
     // Switch mode to Gemini and keep consent OFF -> verify overlay rejects external transfer cleanly
     await optPage.getByTestId('translation-mode-select').selectOption('gemini');
 
-    // 2. Verify content script (sender.tab present) CANNOT call SET_GEMINI_KEY or GET_GEMINI_KEY_STATUS
-    const articlePage = await context.newPage();
-    await articlePage.goto(server.url);
     await sw.evaluate(async (url: string) => {
       const tabs = await chrome.tabs.query({});
       const tab = tabs.find((t) => t.url?.startsWith(url));
@@ -192,6 +247,39 @@ test('Extension Phase 2: Translation settings, session key isolation, consent & 
     // Clicking Translate with consent OFF shows explicit consent error instead of sending data
     await popover.locator('[data-testid="overlay-translate-btn"]').click();
     await expect(popover.locator('[data-testid="overlay-translation-error"]')).toContainText('đồng ý');
+
+    // 3. Full Lexicon UX round-trip: save sentence with AI translation + XSS probe and reopen in Lexicon
+    const xssRes = await optPage.evaluate(async () => {
+      return chrome.runtime.sendMessage({
+        type: 'SAVE_VOCAB',
+        item: {
+          headword: '留学',
+          reading: 'りゅうがく',
+          meaningsVi: ['du học'],
+          viStatus: 'human-reviewed',
+          meaningsEn: ['study abroad'],
+          sinoVi: ['留:lưu', '学:học'],
+          pos: ['n'],
+          sentence: '留学を諦めるつもりはない。',
+          translationVi: 'Tôi không định từ bỏ việc du học. <img src=x onerror=window.__yakouXss=1>',
+          translationEn: 'I have no intention of giving up studying abroad.',
+          translationProvider: 'chrome-built-in-translator',
+          grammarNotes: 'つもりはない: không có ý định',
+          tags: ['translation'],
+        },
+      });
+    });
+    expect(xssRes.ok).toBe(true);
+
+    await optPage.getByTestId('options-tab-lexicon').click();
+    await expect(optPage.getByTestId('vocab-saved-translation').first()).toContainText('Tôi không định từ bỏ việc du học.');
+    await expect(optPage.getByTestId('vocab-saved-translation').first()).toContainText('AI tạo');
+    await expect(optPage.getByTestId('vocab-grammar-notes').first()).toContainText('つもりはない');
+    expect(await optPage.evaluate(() => (window as { __yakouXss?: number }).__yakouXss)).toBeUndefined();
+
+    // Verify Lexicon search matches saved translation text
+    await optPage.getByTestId('vocab-search-input').fill('intention of giving up');
+    await expect(optPage.getByTestId('vocab-card')).toHaveCount(1);
   } finally {
     await context.close();
     await server.close();

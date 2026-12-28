@@ -158,7 +158,10 @@ export function OptionsApp() {
                 key={id}
                 type="button"
                 className={tab === id ? 'yk-btn yk-btn-primary' : 'yk-btn'}
-                onClick={() => setTab(id)}
+                onClick={() => {
+                  setTab(id);
+                  if (id === 'lexicon') void refresh();
+                }}
                 data-testid={`options-tab-${id}`}
               >
                 {label}

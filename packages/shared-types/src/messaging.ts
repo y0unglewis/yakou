@@ -74,7 +74,30 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('GET_TRANSLATION_CAPABILITIES') }).strict(),
   z.object({ type: z.literal('GET_TRANSLATION_USAGE') }).strict(),
   z.object({ type: z.literal('CLEAR_TRANSLATION_CACHE') }).strict(),
-  // --- Trusted-extension-page-ONLY RPCs (background rejects if sender.tab exists!) ---
+  // --- Non-secret cache bridge RPCs for document-context Chrome Built-in Translator ---
+  z
+    .object({
+      type: z.literal('GET_CACHED_TRANSLATION'),
+      providerId: z.literal('chrome-built-in-translator'),
+      text: z.string().min(1).max(4000),
+      targets: z.array(TranslationTargetLanguageSchema).min(1).max(2),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('STORE_CACHED_TRANSLATION'),
+      text: z.string().min(1).max(4000),
+      targets: z.array(TranslationTargetLanguageSchema).min(1).max(2),
+      translationVi: z.string().max(8000).optional(),
+      translationEn: z.string().max(8000).optional(),
+      partialErrors: z.record(TranslationTargetLanguageSchema, z.string().max(400)).optional(),
+      elapsedMs: z.number().min(0).max(600_000),
+      estimatedInputTokens: z.number().int().min(0).max(100_000).optional(),
+      estimatedOutputTokens: z.number().int().min(0).max(100_000).optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('RECORD_BUILTIN_FAILURE') }).strict(),
+  // --- Trusted-extension-page-ONLY RPCs (background enforces strict sender allowlist!) ---
   z
     .object({
       type: z.literal('SET_GEMINI_KEY'),
@@ -102,37 +125,11 @@ export const TRUSTED_ONLY_MESSAGE_TYPES = new Set<RuntimeMessage['type']>([
   'LIST_GEMINI_MODELS',
 ]);
 
-export const OffscreenMessageSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      target: z.literal('offscreen'),
-      type: z.literal('OFFSCREEN_BUILTIN_CHECK'),
-      targetLanguage: TranslationTargetLanguageSchema,
-    })
-    .strict(),
-  z
-    .object({
-      target: z.literal('offscreen'),
-      type: z.literal('OFFSCREEN_BUILTIN_TRANSLATE'),
-      text: z.string().min(1).max(4000),
-      targets: z.array(TranslationTargetLanguageSchema).min(1).max(2),
-      requestId: z.string().max(64).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      target: z.literal('offscreen'),
-      type: z.literal('OFFSCREEN_BUILTIN_DESTROY'),
-    })
-    .strict(),
-]);
-
-export type OffscreenMessage = z.infer<typeof OffscreenMessageSchema>;
-
 export interface RuntimeErrorResponse {
   ok: false;
   error: string;
   code?: string;
+  fallbackEligible?: boolean;
 }
 
 export interface RuntimeSuccessResponse<T = unknown> {

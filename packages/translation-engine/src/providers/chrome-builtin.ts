@@ -292,34 +292,66 @@ export class ChromeBuiltInProvider implements TranslationProvider {
     const chunks = splitIntoChunks(request.text, this.maxChunkChars);
     let translationVi: string | undefined;
     let translationEn: string | undefined;
+    const partialErrors: Partial<Record<TranslationTargetLanguage, string>> = {};
+    const errors: unknown[] = [];
 
-    for (const target of targets) {
-      if (signal?.aborted) throw toAbortError(this.id);
-      const instance = await this.getOrCreateInstance(target, options);
-      const translatedChunks: string[] = [];
-      for (const chunk of chunks) {
+    const settled = await Promise.allSettled(
+      targets.map(async (target) => {
         if (signal?.aborted) throw toAbortError(this.id);
-        try {
-          const out = await instance.translate(chunk, signal ? { signal } : undefined);
-          translatedChunks.push(out.trim());
-        } catch (err) {
-          if (err instanceof Error && err.name === 'AbortError') throw toAbortError(this.id);
-          throw new TranslationError(
-            'PROVIDER_ERROR',
-            err instanceof Error ? err.message : String(err),
-            { providerId: this.id },
-          );
+        const instance = await this.getOrCreateInstance(target, options);
+        const translatedChunks: string[] = [];
+        for (const chunk of chunks) {
+          if (signal?.aborted) throw toAbortError(this.id);
+          try {
+            const out = await instance.translate(chunk, signal ? { signal } : undefined);
+            translatedChunks.push(out.trim());
+          } catch (err) {
+            if (err instanceof Error && err.name === 'AbortError') throw toAbortError(this.id);
+            throw new TranslationError(
+              'PROVIDER_ERROR',
+              err instanceof Error ? err.message : String(err),
+              { providerId: this.id },
+            );
+          }
         }
+        return { target, text: translatedChunks.join('\n').trim() };
+      }),
+    );
+
+    for (let i = 0; i < settled.length; i++) {
+      const target = targets[i]!;
+      const outcome = settled[i]!;
+      if (outcome.status === 'fulfilled') {
+        if (outcome.value.target === 'vi') translationVi = outcome.value.text;
+        else if (outcome.value.target === 'en') translationEn = outcome.value.text;
+      } else {
+        const reason = outcome.reason;
+        if (
+          signal?.aborted ||
+          (reason instanceof TranslationError && reason.code === 'CANCELLED')
+        ) {
+          throw toAbortError(this.id);
+        }
+        errors.push(reason);
+        partialErrors[target] =
+          reason instanceof Error ? reason.message : String(reason);
       }
-      const joined = translatedChunks.join('\n').trim();
-      if (target === 'vi') translationVi = joined;
-      else if (target === 'en') translationEn = joined;
+    }
+
+    if (translationVi === undefined && translationEn === undefined) {
+      if (errors.length > 0) throw errors[0];
+      throw new TranslationError(
+        'PROVIDER_ERROR',
+        'Không thể tạo bản dịch bằng Chrome Built-in Translator.',
+        { providerId: this.id },
+      );
     }
 
     const elapsedMs = Number(
       ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started).toFixed(2),
     );
     const outCombined = [translationVi ?? '', translationEn ?? ''].join(' ').trim();
+    const hasPartialErrors = Object.keys(partialErrors).length > 0;
 
     return {
       providerId: this.id,
@@ -328,6 +360,7 @@ export class ChromeBuiltInProvider implements TranslationProvider {
       modelName: 'chrome-on-device',
       ...(translationVi !== undefined ? { translationVi } : {}),
       ...(translationEn !== undefined ? { translationEn } : {}),
+      ...(hasPartialErrors ? { partialErrors } : {}),
       cached: false,
       fallbackUsed: false,
       elapsedMs,

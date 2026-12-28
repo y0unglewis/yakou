@@ -28,7 +28,7 @@ export interface GeminiProviderConfig {
   fetchImpl?: typeof fetch;
 }
 
-function assertOfficialGeminiUrl(rawUrl: string): URL {
+export function assertOfficialGeminiUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   if (parsed.origin !== GEMINI_API_ORIGIN || parsed.protocol !== 'https:') {
     throw new TranslationError(
@@ -40,9 +40,14 @@ function assertOfficialGeminiUrl(rawUrl: string): URL {
   return parsed;
 }
 
-function sanitizeModelId(raw: string): string {
+export function sanitizeModelId(raw: string): string {
   const cleaned = raw.trim().replace(/^models\//, '');
-  if (!/^[a-zA-Z0-9._-]+$/.test(cleaned)) {
+  if (
+    !cleaned ||
+    cleaned.length > 128 ||
+    cleaned.includes('..') ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(cleaned)
+  ) {
     throw new TranslationError('MODEL_UNAVAILABLE', `Mã mô hình không hợp lệ: ${raw}`, {
       providerId: 'gemini-byok',
     });
@@ -67,6 +72,7 @@ interface RawGeminiResponse {
   usageMetadata?: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
     totalTokenCount?: number;
   };
   error?: { message?: string; code?: number; status?: string };
@@ -369,6 +375,9 @@ export class GeminiProvider implements TranslationProvider {
         : {}),
       ...(typeof meta?.candidatesTokenCount === 'number'
         ? { reportedCandidatesTokens: meta.candidatesTokenCount }
+        : {}),
+      ...(typeof meta?.thoughtsTokenCount === 'number'
+        ? { reportedThoughtsTokens: meta.thoughtsTokenCount }
         : {}),
       ...(typeof meta?.totalTokenCount === 'number'
         ? { reportedTotalTokens: meta.totalTokenCount }

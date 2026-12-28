@@ -16,6 +16,7 @@ export interface DailyUsageRecord {
   estimatedOutputTokens: number;
   reportedPromptTokens: number;
   reportedCandidatesTokens: number;
+  reportedThoughtsTokens: number;
   reportedTotalTokens: number;
 }
 
@@ -78,6 +79,7 @@ function emptyRecord(dateKey: string): DailyUsageRecord {
     estimatedOutputTokens: 0,
     reportedPromptTokens: 0,
     reportedCandidatesTokens: 0,
+    reportedThoughtsTokens: 0,
     reportedTotalTokens: 0,
   };
 }
@@ -87,10 +89,25 @@ export class QuotaManager {
   private config: TranslationQuotaConfig;
   private activeCount = 0;
   private lastRequestAt = 0;
+  private lockChain: Promise<void> = Promise.resolve();
 
   constructor(store?: QuotaUsageStore, config?: Partial<TranslationQuotaConfig>) {
     this.store = store ?? new MemoryQuotaUsageStore();
     this.config = { ...DEFAULT_TRANSLATION_QUOTA, ...config };
+  }
+
+  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = this.lockChain;
+    let releaseLock!: () => void;
+    this.lockChain = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      releaseLock();
+    }
   }
 
   updateConfig(config: Partial<TranslationQuotaConfig>): void {
@@ -117,33 +134,42 @@ export class QuotaManager {
 
   async acquire(params: { isExternal: boolean; now?: number }): Promise<() => void> {
     const now = params.now ?? Date.now();
+    // Reserve activeCount synchronously BEFORE any await to prevent concurrency races.
     if (this.activeCount >= this.config.maxConcurrent) {
       throw new TranslationError(
         'CONCURRENCY_LIMIT',
         `Đã đạt giới hạn ${this.config.maxConcurrent} yêu cầu dịch đồng thời.`,
       );
     }
+    this.activeCount += 1;
 
-    if (params.isExternal) {
-      if (this.config.cooldownMs > 0 && now - this.lastRequestAt < this.config.cooldownMs) {
-        throw new TranslationError(
-          'COOLDOWN_ACTIVE',
-          'Vui lòng đợi một chút trước khi gửi yêu cầu Gemini tiếp theo.',
-        );
+    try {
+      if (params.isExternal) {
+        await this.withLock(async () => {
+          if (this.config.cooldownMs > 0 && now - this.lastRequestAt < this.config.cooldownMs) {
+            throw new TranslationError(
+              'COOLDOWN_ACTIVE',
+              'Vui lòng đợi một chút trước khi gửi yêu cầu Gemini tiếp theo.',
+            );
+          }
+          const record = await this.loadToday();
+          if (record.requestsToday >= this.config.maxRequestsPerDay) {
+            throw new TranslationError(
+              'QUOTA_EXCEEDED',
+              `Đã đạt giới hạn cục bộ ${this.config.maxRequestsPerDay} yêu cầu/ngày do bạn thiết lập.`,
+            );
+          }
+          record.requestsToday += 1;
+          record.reportedThoughtsTokens = record.reportedThoughtsTokens ?? 0;
+          await this.store.put(record);
+          this.lastRequestAt = now;
+        });
       }
-      const record = await this.loadToday();
-      if (record.requestsToday >= this.config.maxRequestsPerDay) {
-        throw new TranslationError(
-          'QUOTA_EXCEEDED',
-          `Đã đạt giới hạn cục bộ ${this.config.maxRequestsPerDay} yêu cầu/ngày do bạn thiết lập.`,
-        );
-      }
-      record.requestsToday += 1;
-      await this.store.put(record);
-      this.lastRequestAt = now;
+    } catch (err) {
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      throw err;
     }
 
-    this.activeCount += 1;
     let released = false;
     return () => {
       if (!released) {
@@ -154,35 +180,48 @@ export class QuotaManager {
   }
 
   async recordCacheHit(): Promise<void> {
-    const record = await this.loadToday();
-    record.cacheHits += 1;
-    await this.store.put(record);
+    await this.withLock(async () => {
+      const record = await this.loadToday();
+      record.cacheHits += 1;
+      record.reportedThoughtsTokens = record.reportedThoughtsTokens ?? 0;
+      await this.store.put(record);
+    });
   }
 
   async recordSuccess(usage?: TranslationUsage): Promise<void> {
-    const record = await this.loadToday();
-    record.successfulRequests += 1;
-    if (usage) {
-      record.estimatedInputTokens += usage.estimatedInputTokens;
-      record.estimatedOutputTokens += usage.estimatedOutputTokens;
-      record.reportedPromptTokens += usage.reportedPromptTokens ?? 0;
-      record.reportedCandidatesTokens += usage.reportedCandidatesTokens ?? 0;
-      record.reportedTotalTokens += usage.reportedTotalTokens ?? 0;
-    }
-    await this.store.put(record);
+    await this.withLock(async () => {
+      const record = await this.loadToday();
+      record.successfulRequests += 1;
+      record.reportedThoughtsTokens = record.reportedThoughtsTokens ?? 0;
+      if (usage) {
+        record.estimatedInputTokens += usage.estimatedInputTokens;
+        record.estimatedOutputTokens += usage.estimatedOutputTokens;
+        record.reportedPromptTokens += usage.reportedPromptTokens ?? 0;
+        record.reportedCandidatesTokens += usage.reportedCandidatesTokens ?? 0;
+        record.reportedThoughtsTokens += usage.reportedThoughtsTokens ?? 0;
+        record.reportedTotalTokens += usage.reportedTotalTokens ?? 0;
+      }
+      await this.store.put(record);
+    });
   }
 
   async recordFailure(): Promise<void> {
-    const record = await this.loadToday();
-    record.failedRequests += 1;
-    await this.store.put(record);
+    await this.withLock(async () => {
+      const record = await this.loadToday();
+      record.failedRequests += 1;
+      record.reportedThoughtsTokens = record.reportedThoughtsTokens ?? 0;
+      await this.store.put(record);
+    });
   }
 
   async getSnapshot(cacheEntries = 0): Promise<TranslationUsageSnapshot> {
-    const record = await this.loadToday();
-    return {
-      ...record,
-      cacheEntries,
-    };
+    return this.withLock(async () => {
+      const record = await this.loadToday();
+      return {
+        ...record,
+        reportedThoughtsTokens: record.reportedThoughtsTokens ?? 0,
+        cacheEntries,
+      };
+    });
   }
 }

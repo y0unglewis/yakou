@@ -6,9 +6,11 @@ import {
   type LookupResponse,
   type RuntimeMessage,
   type RuntimeResponse,
+  type TranslationResult,
   type YakouSettings,
 } from '@yakou/shared-types';
 import { createYakouDatabase, listVocabulary } from '@yakou/storage';
+import { ChromeBuiltInProvider } from '@yakou/translation-engine';
 import { DictionaryResultView, makeCandidateKey } from '@yakou/ui';
 
 function sendMsg<T>(msg: RuntimeMessage): Promise<RuntimeResponse<T>> {
@@ -34,6 +36,10 @@ export function PopupApp() {
   const [activeOrigin, setActiveOrigin] = useState<string | null>(null);
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
   const [originEnabled, setOriginEnabled] = useState(false);
+  const [builtInProvider] = useState(() => new ChromeBuiltInProvider());
+  const [translating, setTranslating] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
+  const [translationRes, setTranslationRes] = useState<TranslationResult | null>(null);
 
   const t = getMessages(settings.locale);
   const theme = resolveTheme(settings.theme);
@@ -129,6 +135,68 @@ export function PopupApp() {
     void runLookup(query);
   };
 
+  useEffect(() => {
+    return () => {
+      builtInProvider.destroy();
+    };
+  }, [builtInProvider]);
+
+  const handlePopupTranslate = async () => {
+    const clean = query.trim();
+    if (!clean) return;
+    setTranslating(true);
+    setStatusMsg(null);
+    setDownloadProgress(null);
+    setTranslationRes(null);
+    try {
+      const targets = settings.translation.targets;
+      if (settings.translation.cacheEnabled) {
+        const cached = await sendMsg<TranslationResult | null>({
+          type: 'GET_CACHED_TRANSLATION',
+          providerId: 'chrome-built-in-translator',
+          text: clean,
+          targets,
+        });
+        if (cached.ok && cached.data) {
+          setTranslationRes(cached.data);
+          return;
+        }
+      }
+      const res = await builtInProvider.translate(
+        {
+          text: clean,
+          sourceLanguage: 'ja',
+          targets,
+          operation: 'translate',
+          userConsentedToExternalTransfer: false,
+        },
+        {
+          requireUserActivation: true,
+          onDownloadProgress: (lang, p) => {
+            setDownloadProgress(`Đang tải mô hình ja → ${lang}: ${Math.round(p * 100)}%`);
+          },
+        },
+      );
+      setTranslationRes(res);
+      void sendMsg({
+        type: 'STORE_CACHED_TRANSLATION',
+        text: clean,
+        targets,
+        ...(res.translationVi !== undefined ? { translationVi: res.translationVi } : {}),
+        ...(res.translationEn !== undefined ? { translationEn: res.translationEn } : {}),
+        ...(res.partialErrors ? { partialErrors: res.partialErrors } : {}),
+        elapsedMs: res.elapsedMs,
+        estimatedInputTokens: res.usage?.estimatedInputTokens,
+        estimatedOutputTokens: res.usage?.estimatedOutputTokens,
+      }).catch(() => {});
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTranslating(false);
+      setDownloadProgress(null);
+    }
+  };
+
   const handleSave = async (input: CreateVocabularyInput) => {
     const res = await sendMsg<{ saved: boolean; duplicate: boolean }>({
       type: 'SAVE_VOCAB',
@@ -208,7 +276,50 @@ export function PopupApp() {
         <button type="submit" className="yk-btn" disabled={loading}>
           {t.searchButton}
         </button>
+        <button
+          type="button"
+          className="yk-btn"
+          disabled={translating || !query.trim()}
+          onClick={() => void handlePopupTranslate()}
+          title="Dịch trên thiết bị bằng Chrome Built-in Translator"
+          data-testid="popup-translate-btn"
+        >
+          {translating ? '...' : t.translateAction}
+        </button>
       </form>
+
+      {downloadProgress ? (
+        <div className="yk-notice" style={{ padding: '6px 9px', fontSize: 12 }}>
+          {downloadProgress}
+        </div>
+      ) : null}
+
+      {translationRes ? (
+        <div
+          className="yk-example-box"
+          style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}
+          data-testid="popup-translation-result"
+        >
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="yk-badge yk-badge-jlpt">{t.aiGeneratedBadge}</span>
+            <span className="yk-badge">{translationRes.providerId}</span>
+            {translationRes.cached ? <span className="yk-badge">{t.cachedBadge}</span> : null}
+          </div>
+          {translationRes.partialErrors ? (
+            <div style={{ color: 'var(--yk-danger)', fontSize: 11.5 }}>
+              {Object.entries(translationRes.partialErrors)
+                .map(([lang, msg]) => `ja → ${lang}: ${msg}`)
+                .join(' | ')}
+            </div>
+          ) : null}
+          {translationRes.translationVi ? (
+            <div className="yk-meaning-vi">{translationRes.translationVi}</div>
+          ) : null}
+          {translationRes.translationEn ? (
+            <div className="yk-meaning-en">{translationRes.translationEn}</div>
+          ) : null}
+        </div>
+      ) : null}
 
       {statusMsg ? (
         <div className="yk-notice" style={{ padding: '6px 9px', fontSize: 12 }}>

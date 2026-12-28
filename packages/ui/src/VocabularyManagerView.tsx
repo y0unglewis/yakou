@@ -57,6 +57,9 @@ export function VocabularyManagerView({
         ...item.meaningsEn,
         ...item.sinoVi,
         item.sentence ?? '',
+        item.translationVi ?? '',
+        item.translationEn ?? '',
+        item.grammarNotes ?? '',
         item.notes ?? '',
         ...item.tags,
       ];
@@ -294,6 +297,40 @@ export function VocabularyManagerView({
                     {item.sentence ? (
                       <div className="yk-example-box">
                         <span className="yk-jp">{item.sentence}</span>
+                      </div>
+                    ) : null}
+                    {item.translationVi || item.translationEn ? (
+                      <div
+                        className="yk-example-box"
+                        style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+                        data-testid="vocab-saved-translation"
+                      >
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                          <span className="yk-badge yk-badge-jlpt">{t.aiGeneratedBadge}</span>
+                          {item.translationProvider ? (
+                            <span className="yk-badge">{item.translationProvider}</span>
+                          ) : null}
+                        </div>
+                        {item.translationVi ? (
+                          <div>
+                            <div className="yk-meaning-label">{t.translationViLabel}</div>
+                            <div className="yk-meaning-vi">{item.translationVi}</div>
+                          </div>
+                        ) : null}
+                        {item.translationEn ? (
+                          <div>
+                            <div className="yk-meaning-label">{t.translationEnLabel}</div>
+                            <div className="yk-meaning-en">{item.translationEn}</div>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {item.grammarNotes ? (
+                      <div className="yk-example-box" data-testid="vocab-grammar-notes">
+                        <div className="yk-meaning-label">{t.grammarExplanationTitle}</div>
+                        <div style={{ whiteSpace: 'pre-wrap', fontSize: 12.5 }}>
+                          {item.grammarNotes}
+                        </div>
                       </div>
                     ) : null}
                     {item.notes ? (

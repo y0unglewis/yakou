@@ -9,7 +9,7 @@ export default defineConfig({
     version: '0.2.0',
     description:
       'Từ điển tiếng Nhật cục bộ & dịch thuật lai cho người học Việt Nam (N5–N1). Local-first, BYOK, zero tracking.',
-    permissions: ['storage', 'activeTab', 'scripting', 'offscreen'],
+    permissions: ['storage', 'activeTab', 'scripting'],
     optional_host_permissions: [
       'https://generativelanguage.googleapis.com/*',
       'https://*/*',

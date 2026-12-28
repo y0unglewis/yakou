@@ -3,4 +3,5 @@ export * from './vocabulary.js';
 export * from './settings.js';
 export * from './messaging.js';
 export * from './translation.js';
+export * from './sender-guard.js';
 export * from './i18n.js';

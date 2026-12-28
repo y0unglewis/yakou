@@ -1,5 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   DEFAULT_YAKOU_SETTINGS,
   getMessages,
@@ -15,6 +15,7 @@ import {
   extractSurroundingSentence,
   normalizeJapaneseText,
 } from '@yakou/japanese-engine';
+import { ChromeBuiltInProvider, TranslationError } from '@yakou/translation-engine';
 import { DictionaryResultView, makeCandidateKey } from '@yakou/ui';
 import tokensCss from '@yakou/ui/styles.css?inline';
 
@@ -186,6 +187,7 @@ interface OverlayProps {
   left: number;
   selectedText: string;
   settings: YakouSettings;
+  builtInProvider: ChromeBuiltInProvider;
   loading: boolean;
   response: LookupResponse | null;
   errorText: string | null;
@@ -204,10 +206,13 @@ function OverlayPopover(props: OverlayProps) {
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
   const [explaining, setExplaining] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
   const [activeReqId, setActiveReqId] = useState<string | null>(null);
   const [translationRes, setTranslationRes] = useState<TranslationResult | null>(null);
   const [explainRes, setExplainRes] = useState<TranslationResult | null>(null);
   const [transError, setTransError] = useState<string | null>(null);
+  const localAbortRef = useRef<AbortController | null>(null);
+  const activeReqIdRef = useRef<string | null>(null);
 
   const handleSave = async (input: CreateVocabularyInput) => {
     setStatusNote(null);
@@ -215,14 +220,114 @@ function OverlayPopover(props: OverlayProps) {
     setStatusNote(`✓ ${t.savedWord}`);
   };
 
+  const runLocalBuiltIn = async (
+    reqId: string,
+    localController: AbortController,
+    fallbackReason?: string,
+  ): Promise<TranslationResult> => {
+    const mode = props.settings.translation.mode;
+    const targets = props.settings.translation.targets;
+
+    if (props.settings.translation.cacheEnabled) {
+      try {
+        const cachedRes = await sendRuntimeMessage<TranslationResult | null>({
+          type: 'GET_CACHED_TRANSLATION',
+          providerId: 'chrome-built-in-translator',
+          text: props.selectedText,
+          targets,
+        });
+        if (cachedRes.ok && cachedRes.data) {
+          return {
+            ...cachedRes.data,
+            mode,
+            ...(fallbackReason ? { fallbackUsed: true, fallbackReason } : {}),
+          };
+        }
+      } catch {
+        // Proceed with live on-device translation if cache lookup fails
+      }
+    }
+
+    if (typeof (globalThis as { Translator?: unknown }).Translator === 'undefined') {
+      if (!window.isSecureContext) {
+        throw new Error(
+          'Chrome Built-in Translator chỉ khả dụng trên trang HTTPS/localhost. Hãy mở Popup Yakou hoặc Cài đặt Dịch thuật để dịch trên thiết bị.',
+        );
+      }
+      throw new Error('Trình duyệt hiện tại không hỗ trợ Chrome Built-in Translator API.');
+    }
+
+    try {
+      const res = await props.builtInProvider.translate(
+        {
+          text: props.selectedText,
+          sourceLanguage: 'ja',
+          targets,
+          operation: 'translate',
+          userConsentedToExternalTransfer: false,
+          requestId: reqId,
+        },
+        {
+          signal: localController.signal,
+          requireUserActivation: true,
+          onDownloadProgress: (lang, p) => {
+            if (activeReqIdRef.current === reqId) {
+              setDownloadProgress(`Đang tải mô hình ja → ${lang}: ${Math.round(p * 100)}%`);
+            }
+          },
+        },
+      );
+      void sendRuntimeMessage({
+        type: 'STORE_CACHED_TRANSLATION',
+        text: props.selectedText,
+        targets,
+        ...(res.translationVi !== undefined ? { translationVi: res.translationVi } : {}),
+        ...(res.translationEn !== undefined ? { translationEn: res.translationEn } : {}),
+        ...(res.partialErrors ? { partialErrors: res.partialErrors } : {}),
+        elapsedMs: res.elapsedMs,
+        estimatedInputTokens: res.usage?.estimatedInputTokens,
+        estimatedOutputTokens: res.usage?.estimatedOutputTokens,
+      }).catch(() => {});
+
+      return {
+        ...res,
+        mode,
+        ...(fallbackReason ? { fallbackUsed: true, fallbackReason } : {}),
+      };
+    } catch (err) {
+      if (!(err instanceof TranslationError && err.code === 'CANCELLED')) {
+        void sendRuntimeMessage({ type: 'RECORD_BUILTIN_FAILURE' }).catch(() => {});
+      }
+      throw err;
+    }
+  };
+
   const runTranslationOp = async (op: 'translate' | 'explain') => {
     const reqId = `ov_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const localController = new AbortController();
+    localAbortRef.current = localController;
+    activeReqIdRef.current = reqId;
     setActiveReqId(reqId);
     setTransError(null);
+    setDownloadProgress(null);
     if (op === 'translate') setTranslating(true);
     else setExplaining(true);
 
     try {
+      const mode = props.settings.translation.mode;
+      if (op === 'translate' && mode === 'built-in') {
+        const res = await runLocalBuiltIn(reqId, localController);
+        if (activeReqIdRef.current !== reqId) return;
+        setTranslationRes(res);
+        return;
+      }
+      if (op === 'explain' && mode === 'built-in') {
+        setTransError(
+          'Chế độ Built-in chỉ hỗ trợ dịch văn bản, không hỗ trợ giải thích ngữ pháp.',
+        );
+        return;
+      }
+
       const res = await sendRuntimeMessage<TranslationResult>({
         type: op === 'explain' ? 'EXPLAIN_TEXT' : 'TRANSLATE_TEXT',
         text: props.selectedText,
@@ -230,25 +335,55 @@ function OverlayPopover(props: OverlayProps) {
         contextSentence: props.contextSentence,
         requestId: reqId,
       });
+      if (activeReqIdRef.current !== reqId) return;
       if (!res.ok) {
+        if (
+          op === 'translate' &&
+          mode === 'hybrid' &&
+          props.settings.translation.hybridFallbackToBuiltIn &&
+          res.fallbackEligible
+        ) {
+          const fallback = await runLocalBuiltIn(
+            reqId,
+            localController,
+            `Gemini không khả dụng (${res.error}) — đã chuyển sang Built-in cục bộ.`,
+          );
+          if (activeReqIdRef.current !== reqId) return;
+          setTranslationRes(fallback);
+          return;
+        }
         setTransError(res.error);
         return;
       }
       if (op === 'translate') setTranslationRes(res.data);
       else setExplainRes(res.data);
+    } catch (err) {
+      if (activeReqIdRef.current !== reqId) return;
+      if (err instanceof TranslationError && err.code === 'CANCELLED') return;
+      setTransError(err instanceof Error ? err.message : String(err));
     } finally {
-      setActiveReqId(null);
-      if (op === 'translate') setTranslating(false);
-      else setExplaining(false);
+      if (activeReqIdRef.current === reqId) {
+        activeReqIdRef.current = null;
+        localAbortRef.current = null;
+        setActiveReqId(null);
+        setDownloadProgress(null);
+        if (op === 'translate') setTranslating(false);
+        else setExplaining(false);
+      }
     }
   };
 
   const handleCancel = async () => {
-    if (!activeReqId) return;
-    await sendRuntimeMessage({ type: 'CANCEL_TRANSLATION', requestId: activeReqId });
+    const reqId = activeReqIdRef.current;
+    if (!reqId) return;
+    localAbortRef.current?.abort();
+    localAbortRef.current = null;
+    activeReqIdRef.current = null;
     setActiveReqId(null);
+    setDownloadProgress(null);
     setTranslating(false);
     setExplaining(false);
+    await sendRuntimeMessage({ type: 'CANCEL_TRANSLATION', requestId: reqId }).catch(() => {});
   };
 
   const handleCopy = async () => {
@@ -367,6 +502,12 @@ function OverlayPopover(props: OverlayProps) {
           ) : null}
         </div>
 
+        {downloadProgress ? (
+          <div className="yk-notice" data-testid="overlay-download-progress">
+            {downloadProgress}
+          </div>
+        ) : null}
+
         {transError ? (
           <div className="yk-notice yk-notice-error" data-testid="overlay-translation-error">
             {transError}
@@ -385,6 +526,13 @@ function OverlayPopover(props: OverlayProps) {
             </div>
             {translationRes.fallbackReason ? (
               <div className="yk-provenance">{translationRes.fallbackReason}</div>
+            ) : null}
+            {translationRes.partialErrors ? (
+              <div className="yk-notice yk-notice-error" style={{ fontSize: 12 }}>
+                {Object.entries(translationRes.partialErrors)
+                  .map(([lang, msg]) => `ja → ${lang}: ${msg}`)
+                  .join(' | ')}
+              </div>
             ) : null}
             {translationRes.translationVi ? (
               <div>
@@ -477,6 +625,10 @@ export default defineContentScript({
     let currentSavedKeys = new Set<string>();
     let currentResponse: LookupResponse | null = null;
     let requestCounter = 0;
+    const builtInProvider = new ChromeBuiltInProvider();
+    window.addEventListener('pagehide', () => {
+      builtInProvider.destroy();
+    });
 
     function ensureMounted(): Root {
       if (hostEl && reactRoot && document.body.contains(hostEl)) {
@@ -518,10 +670,12 @@ export default defineContentScript({
       const root = ensureMounted();
       root.render(
         <OverlayPopover
+          key={currentSelection}
           top={currentPos.top}
           left={currentPos.left}
           selectedText={currentSelection}
           settings={currentSettings}
+          builtInProvider={builtInProvider}
           loading={state.loading}
           response={state.response}
           errorText={state.errorText}

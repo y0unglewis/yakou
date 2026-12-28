@@ -89,6 +89,26 @@ export class TranslationOrchestrator {
         );
       }
 
+      // Privacy-aware cache guard: NEVER serve cached external AI translations when consent
+      // has been revoked or credentials have been removed.
+      if (isExternal) {
+        if (!request.userConsentedToExternalTransfer) {
+          throw new TranslationError(
+            'CONSENT_REQUIRED',
+            'Cần bật đồng ý gửi văn bản tới Gemini trong Cài đặt Dịch thuật.',
+            { providerId },
+          );
+        }
+        const avail = await provider.checkAvailability(request.targets[0] ?? 'vi');
+        if (avail.status === 'missing-api-key') {
+          throw new TranslationError(
+            'MISSING_API_KEY',
+            avail.reason ?? 'Chưa có khóa Gemini API trong phiên làm việc hiện tại.',
+            { providerId },
+          );
+        }
+      }
+
       const modelKey = providerId === 'gemini-byok' ? request.model ?? '' : 'chrome-on-device';
       const cacheKey = buildTranslationCacheKey({
         providerId,
@@ -120,7 +140,9 @@ export class TranslationOrchestrator {
                 ? await provider.explain(request, execOptions)
                 : await provider.translate(request, execOptions);
             const finalRes: TranslationResult = { ...res, mode };
-            await this.cache.set(cacheKey, finalRes);
+            if (!finalRes.partialErrors) {
+              await this.cache.set(cacheKey, finalRes);
+            }
             await this.quota.recordSuccess(finalRes.usage);
             return finalRes;
           } catch (err) {
