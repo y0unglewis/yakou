@@ -1,24 +1,40 @@
-# Nestjs specific
-/dist
-/node_modules
-/build
-/tmp
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.output/
+.wxt/
+.vite/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
 
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
-
-# dotenv environment variable files
+# Secrets and local configuration
 .env
-.env.development
-.env.test
-.env.production
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.local/
 
-# temp directory
-.temp
-.tmp
+# Logs and temporary files
+*.log
+logs/
+.tmp/
+.temp/
+.cache/
+
+# Local user data and browser profiles
+.local-data/
+.browser-profile/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
