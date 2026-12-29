@@ -66,7 +66,9 @@ function run(cwd, binName, extraArgs) {
 
 function runTypecheck() {
   for (const pkg of PACKAGES) {
-    run(path.join(ROOT, pkg), 'tsc', ['-p', 'tsconfig.json', '--noEmit']);
+    // Emit declarations in topological order so downstream workspace packages resolve
+    // @yakou/* exports accurately even on a clean CI checkout with no prebuilt dist/.
+    run(path.join(ROOT, pkg), 'tsc', ['-p', 'tsconfig.json', '--emitDeclarationOnly']);
   }
   run(path.join(ROOT, 'apps/extension'), 'wxt', ['prepare']);
   run(path.join(ROOT, 'apps/extension'), 'tsc', ['-p', 'tsconfig.json', '--noEmit']);
