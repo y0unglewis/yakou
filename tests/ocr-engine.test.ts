@@ -9,9 +9,11 @@ import {
   detectImageMime,
   isPredominantlyDarkBackground,
   mapViewportRectToBitmap,
+  OCR_PRESETS,
   OcrEngineError,
   OcrImageValidationError,
   preprocessRgbaPixels,
+  RETRY_PRESET_STEPS,
   TesseractOcrProvider,
   validateImageBuffer,
   type OcrWorkerFactory,
@@ -141,6 +143,30 @@ describe('OCR preprocessing & text cleanup', () => {
     );
     expect(computeCer('今日は静かな夜です。', '今日は静かな夜です。')).toBe(0);
     expect(computeCer('今日は', '今日わ')).toBeCloseTo(1 / 3, 2);
+  });
+
+  it('supports adaptive thresholding, 3x3 median denoise, and manga presets without mutating source', () => {
+    expect(OCR_PRESETS['manga-vertical'].orientation).toBe('vertical');
+    expect(OCR_PRESETS['manga-vertical'].config.padding).toBeGreaterThanOrEqual(16);
+    expect(RETRY_PRESET_STEPS.length).toBeGreaterThanOrEqual(3);
+
+    const w = 12;
+    const h = 12;
+    const buf = new Uint8ClampedArray(w * h * 4).fill(230);
+    // Single isolated black halftone speckle surrounded by light background
+    const speckIdx = (5 * w + 5) * 4;
+    buf[speckIdx] = 0;
+    buf[speckIdx + 1] = 0;
+    buf[speckIdx + 2] = 0;
+    const copy = new Uint8ClampedArray(buf);
+
+    const out = preprocessRgbaPixels(
+      { data: buf, width: w, height: h },
+      { grayscale: true, contrast: 1.25, threshold: null, invert: false, denoise: true, adaptiveThreshold: true },
+    );
+    expect(buf).toEqual(copy);
+    // Median denoise removes the 1px speckle; adaptive threshold turns light bg pure white (255)
+    expect(out.data[speckIdx]).toBe(255);
   });
 });
 

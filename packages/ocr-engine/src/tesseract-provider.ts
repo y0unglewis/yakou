@@ -2,6 +2,7 @@ import type {
   OcrAssetManifest,
   OcrLanguageModel,
   OcrOrientation,
+  OcrPsm,
 } from '@yakou/shared-types';
 import { OcrAssetManifestSchema } from '@yakou/shared-types';
 import { cleanJapaneseOcrText } from './text-cleanup.js';
@@ -34,6 +35,8 @@ export interface OcrRecognizeResult {
   elapsedMs: number;
   engineVersion: string;
   autoEvaluatedBoth?: boolean;
+  workerReused?: boolean;
+  psm?: string;
 }
 
 export interface OcrAssetConfig {
@@ -81,6 +84,8 @@ export class OcrEngineError extends Error {
 
 export interface RecognizeOptions {
   orientation: OcrOrientation;
+  /** Optional Tesseract Page Segmentation Mode override ('auto' | '5' | '6' | '11'). */
+  psm?: OcrPsm;
   /** Optional raw RGBA image for heuristic orientation detection in `auto` mode. */
   rawImageForHeuristic?: RawRgbaImage;
   /** AbortSignal for cancellation (terminates running worker safely). */
@@ -252,9 +257,10 @@ export class TesseractOcrProvider {
 
   private async ensureWorker(
     model: OcrLanguageModel,
+    psmOverride: OcrPsm | undefined,
     signal?: AbortSignal,
     onProgress?: (event: OcrProgressEvent) => void,
-  ): Promise<OcrWorkerLike> {
+  ): Promise<{ worker: OcrWorkerLike; reused: boolean; appliedPsm: string }> {
     if (signal?.aborted) {
       throw new OcrEngineError('CANCELLED', 'OCR cancelled before initialization.');
     }
@@ -266,8 +272,25 @@ export class TesseractOcrProvider {
       throw new OcrEngineError('CANCELLED', 'OCR cancelled during asset verification.');
     }
 
+    const appliedPsm =
+      psmOverride && psmOverride !== 'auto'
+        ? psmOverride
+        : model === 'jpn_vert'
+          ? '5'
+          : '6';
+
     if (this.activeWorker && this.activeModel === model) {
-      return this.activeWorker;
+      if (typeof this.activeWorker.setParameters === 'function') {
+        try {
+          await this.activeWorker.setParameters({
+            tessedit_pageseg_mode: appliedPsm,
+            preserve_interword_spaces: '0',
+          });
+        } catch {
+          // Non-fatal if mocked worker ignores parameters
+        }
+      }
+      return { worker: this.activeWorker, reused: true, appliedPsm };
     }
 
     // Bound memory: terminate any previous model worker before starting a new one.
@@ -312,8 +335,7 @@ export class TesseractOcrProvider {
     if (typeof worker.setParameters === 'function') {
       try {
         await worker.setParameters({
-          // 6 = uniform block of text; 5 = uniform block of vertically aligned text
-          tessedit_pageseg_mode: model === 'jpn_vert' ? '5' : '6',
+          tessedit_pageseg_mode: appliedPsm,
           preserve_interword_spaces: '0',
         });
       } catch {
@@ -323,17 +345,25 @@ export class TesseractOcrProvider {
 
     this.activeWorker = worker;
     this.activeModel = model;
-    return worker;
+    return { worker, reused: false, appliedPsm };
   }
 
   private async runSinglePass(
     image: unknown,
     model: OcrLanguageModel,
+    psmOverride: OcrPsm | undefined,
     signal?: AbortSignal,
     onProgress?: (event: OcrProgressEvent) => void,
     progressOffset = 0,
     progressSpan = 1,
-  ): Promise<{ rawText: string; text: string; confidence: number; model: OcrLanguageModel }> {
+  ): Promise<{
+    rawText: string;
+    text: string;
+    confidence: number;
+    model: OcrLanguageModel;
+    workerReused: boolean;
+    psm: string;
+  }> {
     this.activeLogger = (msg) => {
       const stage: OcrStage = msg.status.includes('recognizing')
         ? 'recognizing'
@@ -348,7 +378,12 @@ export class TesseractOcrProvider {
       });
     };
 
-    const worker = await this.ensureWorker(model, signal, onProgress);
+    const { worker, reused, appliedPsm } = await this.ensureWorker(
+      model,
+      psmOverride,
+      signal,
+      onProgress,
+    );
 
     let abortHandler: (() => void) | null = null;
     const abortPromise = new Promise<never>((_, reject) => {
@@ -368,7 +403,7 @@ export class TesseractOcrProvider {
       onProgress?.({
         stage: 'recognizing',
         progress: progressOffset + 0.35 * progressSpan,
-        status: `Recognizing Japanese text (${model})...`,
+        status: `Recognizing Japanese text (${model}, PSM ${appliedPsm})...`,
         model,
       });
 
@@ -380,6 +415,8 @@ export class TesseractOcrProvider {
         text: cleanJapaneseOcrText(rawText),
         confidence,
         model,
+        workerReused: reused,
+        psm: appliedPsm,
       };
     } catch (err) {
       if (err instanceof OcrEngineError) throw err;
@@ -403,11 +440,11 @@ export class TesseractOcrProvider {
     const started = performance.now();
 
     try {
-      const { orientation, rawImageForHeuristic, signal, onProgress } = options;
+      const { orientation, psm, rawImageForHeuristic, signal, onProgress } = options;
 
       if (orientation !== 'auto') {
         const model: OcrLanguageModel = orientation === 'vertical' ? 'jpn_vert' : 'jpn';
-        const pass = await this.runSinglePass(image, model, signal, onProgress, 0, 1);
+        const pass = await this.runSinglePass(image, model, psm, signal, onProgress, 0, 1);
         const elapsedMs = performance.now() - started;
         onProgress?.({ stage: 'completed', progress: 1, status: 'Completed', model });
         return {
@@ -423,7 +460,7 @@ export class TesseractOcrProvider {
       const primaryModel: OcrLanguageModel = rawImageForHeuristic
         ? analyzeOrientationHeuristic(rawImageForHeuristic)
         : 'jpn';
-      const first = await this.runSinglePass(image, primaryModel, signal, onProgress, 0, 0.55);
+      const first = await this.runSinglePass(image, primaryModel, psm, signal, onProgress, 0, 0.55);
 
       const firstScore = first.text.length > 0 ? first.confidence : 0;
       if (firstScore >= 68 && first.text.length >= 2) {
@@ -439,7 +476,7 @@ export class TesseractOcrProvider {
       }
 
       const fallbackModel: OcrLanguageModel = primaryModel === 'jpn' ? 'jpn_vert' : 'jpn';
-      const second = await this.runSinglePass(image, fallbackModel, signal, onProgress, 0.55, 0.45);
+      const second = await this.runSinglePass(image, fallbackModel, psm, signal, onProgress, 0.55, 0.45);
       const secondScore = second.text.length > 0 ? second.confidence : 0;
       const chosen = secondScore > firstScore + 2 ? second : first;
 

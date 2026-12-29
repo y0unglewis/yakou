@@ -18,6 +18,7 @@ import {
   type LookupResponse,
   type OcrOrientation,
   type OcrPreprocessConfig,
+  type OcrPresetId,
   type OcrProvenance,
   type OcrRegionResult,
   type SrsDeck,
@@ -26,8 +27,10 @@ import {
 import {
   decodeBlobToRawRgba,
   isPredominantlyDarkBackground,
+  OCR_PRESETS,
   OcrEngineError,
   preprocessImageBlobToPngBlob,
+  RETRY_PRESET_STEPS,
   TesseractOcrProvider,
   validateImageBuffer,
   type OcrProgressEvent,
@@ -178,8 +181,13 @@ export function MangaWorkspace({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>('draw');
-  const [orientation, setOrientation] = useState<OcrOrientation>('auto');
-  const [preprocess, setPreprocess] = useState<OcrPreprocessConfig>(DEFAULT_OCR_PREPROCESS_CONFIG);
+  const [orientation, setOrientation] = useState<OcrOrientation>('vertical');
+  const [presetId, setPresetId] = useState<OcrPresetId>('manga-vertical');
+  const [retryIndex, setRetryIndex] = useState(0);
+  const [preprocess, setPreprocess] = useState<OcrPreprocessConfig>({
+    ...DEFAULT_OCR_PREPROCESS_CONFIG,
+    ...OCR_PRESETS['manga-vertical'].config,
+  });
   const [regions, setRegions] = useState<ManualRegion[]>([]);
   const [activeRegionId, setActiveRegionId] = useState<string | null>(null);
   const [draftRect, setDraftRect] = useState<{ nx: number; ny: number; nw: number; nh: number } | null>(null);
@@ -381,7 +389,10 @@ export function MangaWorkspace({
     return ocrProviderRef.current;
   };
 
-  const runOcrOnTarget = async (targetRegion: ManualRegion | null) => {
+  const runOcrOnTarget = async (
+    targetRegion: ManualRegion | null,
+    override?: { orientation: OcrOrientation; config: OcrPreprocessConfig; presetId: OcrPresetId },
+  ) => {
     if (!sourceBlob) return;
     setRunning(true);
     setProgress({ stage: 'initializing-worker', progress: 0.05, status: 'Chuẩn bị...' });
@@ -389,10 +400,12 @@ export function MangaWorkspace({
     const provider = ensureProvider();
     const controller = new AbortController();
     abortRef.current = controller;
+    const effConfig = override?.config ?? preprocess;
+    const effOrientation = override?.orientation ?? targetRegion?.orientation ?? orientation;
 
     try {
       const baseCrop = targetRegion
-        ? await cropNormalizedRegionToBlob(sourceBlob, targetRegion, preprocess.rotation)
+        ? await cropNormalizedRegionToBlob(sourceBlob, targetRegion, effConfig.rotation)
         : {
             blob: sourceBlob,
             width: sourceDims?.width ?? 1,
@@ -403,17 +416,17 @@ export function MangaWorkspace({
 
       // Apply preprocessing cleanly WITHOUT mutating the original sourceBlob/baseCrop
       const prepConfig: OcrPreprocessConfig = targetRegion
-        ? { ...preprocess, rotation: 0 } // already rotated during region crop
-        : preprocess;
+        ? { ...effConfig, rotation: 0 } // already rotated during region crop
+        : effConfig;
       const processed = await preprocessImageBlobToPngBlob(baseCrop.blob, prepConfig);
-      const chosenOrientation = targetRegion?.orientation ?? orientation;
       const rawRgba =
-        chosenOrientation === 'auto'
+        effOrientation === 'auto'
           ? await decodeBlobToRawRgba(baseCrop.blob)
           : processed.imageData;
 
       const res = await provider.recognize(processed.blob, {
-        orientation: chosenOrientation,
+        orientation: effOrientation,
+        psm: prepConfig.psm,
         rawImageForHeuristic: rawRgba,
         signal: controller.signal,
         onProgress: (ev) => setProgress(ev),
@@ -489,6 +502,7 @@ export function MangaWorkspace({
             : processed.imageData;
         const res = await provider.recognize(processed.blob, {
           orientation: r.orientation,
+          psm: preprocess.psm,
           rawImageForHeuristic: rawRgba,
           signal: controller.signal,
           onProgress: (ev) => setProgress(ev),
@@ -581,6 +595,7 @@ export function MangaWorkspace({
       model: activeModel,
       orientation,
       confidence: activeConfidence ?? 0,
+      preset: presetId,
       rawText: activeRawText.slice(0, 4000),
       corrected: editedText.trim() !== activeRawText.trim(),
       preprocessed:
@@ -703,8 +718,35 @@ export function MangaWorkspace({
         <select
           className="yk-select"
           style={{ width: 'auto' }}
+          value={presetId}
+          onChange={(e) => {
+            const next = e.target.value as OcrPresetId;
+            setPresetId(next);
+            if (next !== 'custom') {
+              const def = OCR_PRESETS[next];
+              setOrientation(def.orientation);
+              setPreprocess({ ...def.config });
+            }
+          }}
+          data-testid="manga-preset-select"
+          aria-label="Bộ lọc OCR"
+        >
+          <option value="manga-vertical">Manga dọc (mặc định)</option>
+          <option value="manga-horizontal">Manga ngang</option>
+          <option value="small-text">Chữ nhỏ (nhị phân thích ứng)</option>
+          <option value="white-on-dark">Chữ trắng nền tối</option>
+          <option value="default">Nhanh (không phóng lớn)</option>
+          <option value="custom">Tùy chỉnh</option>
+        </select>
+
+        <select
+          className="yk-select"
+          style={{ width: 'auto' }}
           value={orientation}
-          onChange={(e) => setOrientation(e.target.value as OcrOrientation)}
+          onChange={(e) => {
+            setOrientation(e.target.value as OcrOrientation);
+            setPresetId('custom');
+          }}
           data-testid="manga-orientation-select"
         >
           <option value="auto">{t.ocrAuto}</option>
@@ -716,15 +758,43 @@ export function MangaWorkspace({
           <input
             type="checkbox"
             checked={preprocess.grayscale}
-            onChange={(e) => setPreprocess((p) => ({ ...p, grayscale: e.target.checked }))}
+            onChange={(e) => {
+              setPresetId('custom');
+              setPreprocess((p) => ({ ...p, grayscale: e.target.checked }));
+            }}
           />
           Xám
         </label>
         <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
           <input
             type="checkbox"
+            checked={preprocess.denoise}
+            onChange={(e) => {
+              setPresetId('custom');
+              setPreprocess((p) => ({ ...p, denoise: e.target.checked }));
+            }}
+          />
+          Khử nhiễu
+        </label>
+        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={preprocess.adaptiveThreshold}
+            onChange={(e) => {
+              setPresetId('custom');
+              setPreprocess((p) => ({ ...p, adaptiveThreshold: e.target.checked }));
+            }}
+          />
+          Thích ứng
+        </label>
+        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="checkbox"
             checked={preprocess.invert}
-            onChange={(e) => setPreprocess((p) => ({ ...p, invert: e.target.checked }))}
+            onChange={(e) => {
+              setPresetId('custom');
+              setPreprocess((p) => ({ ...p, invert: e.target.checked }));
+            }}
           />
           Đảo màu
         </label>
@@ -812,7 +882,7 @@ export function MangaWorkspace({
                       setEditedText(r.result.editedText);
                       setActiveRawText(r.result.rawText);
                       setActiveConfidence(r.result.confidence);
-                      setActiveModel(r.result.model);
+                      setActiveModel(r.result.model === 'jpn_vert' ? 'jpn_vert' : 'jpn');
                       setActiveElapsedMs(r.result.elapsedMs);
                     }
                   }}
@@ -1013,7 +1083,46 @@ export function MangaWorkspace({
               placeholder="Văn bản tiếng Nhật sau OCR..."
               data-testid="manga-ocr-output"
             />
+            {activeRawText && activeRawText.trim() !== editedText.trim() ? (
+              <details style={{ fontSize: 11.5, color: 'var(--yk-text-subtle)' }}>
+                <summary style={{ cursor: 'pointer' }}>Xem kết quả OCR thô (chưa chỉnh sửa)</summary>
+                <pre
+                  style={{
+                    margin: '6px 0 0',
+                    whiteSpace: 'pre-wrap',
+                    background: 'var(--yk-bg-canvas)',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--yk-border)',
+                  }}
+                >
+                  {activeRawText}
+                </pre>
+              </details>
+            ) : null}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="yk-btn"
+                disabled={!sourceBlob || running}
+                onClick={() => {
+                  const nextIdx = (retryIndex + 1) % RETRY_PRESET_STEPS.length;
+                  const step = RETRY_PRESET_STEPS[nextIdx]!;
+                  setRetryIndex(nextIdx);
+                  setPresetId(step.presetId);
+                  setOrientation(step.orientation);
+                  setPreprocess({ ...step.config });
+                  onNotice(`Đang thử lại OCR với bộ lọc: ${step.labelVi}`);
+                  void runOcrOnTarget(activeRegion, {
+                    orientation: step.orientation,
+                    config: step.config,
+                    presetId: step.presetId,
+                  });
+                }}
+                data-testid="manga-retry-preset-btn"
+              >
+                Thử lại bộ lọc khác
+              </button>
               <button
                 type="button"
                 className="yk-btn"

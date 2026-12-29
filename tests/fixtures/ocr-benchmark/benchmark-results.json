@@ -1,82 +1,114 @@
 {
-  "sampleCount": 24,
+  "sampleCount": 32,
   "engine": "tesseract.js@7.0.0 (Node real WASM)",
   "models": "4.0.0_best_int (jpn + jpn_vert)",
   "totalOcrAssetsMB": 15.14,
-  "initJpnMs": 3281.5,
-  "initVertMs": 3652.2,
-  "rssStartMB": 116.7,
-  "rssPeakMB": 243.2,
-  "overallAvgRawCer": 0.0069,
-  "overallAvgPrepCer": 0.0076,
-  "overallAvgRawMs": 593.4,
-  "overallAvgPrepMs": 467,
+  "initJpnMs": 752.7,
+  "initVertMs": 510.2,
+  "coldHorizRecognizeMs": 241.5,
+  "coldVertRecognizeMs": 162.8,
+  "rssStartMB": 109.7,
+  "rssPeakMB": 249.1,
+  "overallAvgRawCer": 0.0052,
+  "overallAvgPrepCer": 0.0196,
+  "mangaSubsetAvgRawCer": 0,
+  "mangaSubsetAvgPrepCer": 0.0556,
+  "overallAvgRawMs": 246.4,
+  "overallAvgPrepMs": 220.2,
   "horizontal": {
-    "count": 18,
-    "avgRawCer": 0.0093,
-    "avgPrepCer": 0.0046
+    "count": 19,
+    "avgRawCer": 0.0088,
+    "avgPrepCer": 0.0044
   },
   "vertical": {
-    "count": 6,
+    "count": 13,
     "avgRawCer": 0,
-    "avgPrepCer": 0.0167
+    "avgPrepCer": 0.0419
   },
   "byCategory": {
     "horizontal": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 996.9,
-      "avgPrepMs": 678.5
+      "avgRawMs": 179.1,
+      "avgPrepMs": 159.3
     },
     "vertical": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 992.3,
-      "avgPrepMs": 723.9
+      "avgRawMs": 166.7,
+      "avgPrepMs": 158.5
     },
     "small_text": {
       "count": 3,
       "avgRawCer": 0.0556,
       "avgPrepCer": 0.0611,
-      "avgRawMs": 443.7,
-      "avgPrepMs": 439.3
+      "avgRawMs": 159,
+      "avgPrepMs": 221.4
     },
     "mixed_kanji_kana": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 540.4,
-      "avgPrepMs": 524.6
+      "avgRawMs": 358.2,
+      "avgPrepMs": 332.7
     },
     "low_contrast": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 378.5,
-      "avgPrepMs": 353.2
+      "avgRawMs": 241.3,
+      "avgPrepMs": 181.8
     },
     "white_on_dark": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 754.1,
-      "avgPrepMs": 409.2
+      "avgRawMs": 432.9,
+      "avgPrepMs": 232.6
     },
     "furigana": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 169,
-      "avgPrepMs": 175.6
+      "avgRawMs": 160.6,
+      "avgPrepMs": 156.8
     },
     "multi_region": {
       "count": 3,
       "avgRawCer": 0,
       "avgPrepCer": 0,
-      "avgRawMs": 471.8,
-      "avgPrepMs": 431.7
+      "avgRawMs": 507.3,
+      "avgPrepMs": 438.8
+    },
+    "manga_vertical_rtl": {
+      "count": 3,
+      "avgRawCer": 0,
+      "avgPrepCer": 0,
+      "avgRawMs": 283.7,
+      "avgPrepMs": 293.8
+    },
+    "manga_tight_crop": {
+      "count": 2,
+      "avgRawCer": 0,
+      "avgPrepCer": 0,
+      "avgRawMs": 98.3,
+      "avgPrepMs": 120.5
+    },
+    "manga_screentone": {
+      "count": 2,
+      "avgRawCer": 0,
+      "avgPrepCer": 0.2222,
+      "avgRawMs": 82.7,
+      "avgPrepMs": 97.7
+    },
+    "manga_vertical_ruby": {
+      "count": 1,
+      "avgRawCer": 0,
+      "avgPrepCer": 0,
+      "avgRawMs": 57.3,
+      "avgPrepMs": 82.8
     }
   },
   "results": [
@@ -88,11 +120,11 @@
       "rawText": "今日は静かな夜ですね。",
       "rawCer": 0,
       "rawConf": 89,
-      "rawMs": 1660.6,
+      "rawMs": 241.5,
       "prepText": "今日は静かな夜ですね。",
       "prepCer": 0,
       "prepConf": 89,
-      "prepMs": 743.5
+      "prepMs": 122.1
     },
     {
       "id": "h-02",
@@ -102,11 +134,11 @@
       "rawText": "図書館で本を読みます。",
       "rawCer": 0,
       "rawConf": 93,
-      "rawMs": 602.8,
+      "rawMs": 102.5,
       "prepText": "図書館で本を読みます。",
       "prepCer": 0,
       "prepConf": 93,
-      "prepMs": 548.5
+      "prepMs": 162.8
     },
     {
       "id": "h-03",
@@ -116,11 +148,11 @@
       "rawText": "毎日少しずつ日本語を勉強する。",
       "rawCer": 0,
       "rawConf": 92,
-      "rawMs": 727.2,
+      "rawMs": 193.3,
       "prepText": "毎日少しずつ日本語を勉強する。",
       "prepCer": 0,
       "prepConf": 91,
-      "prepMs": 743.5
+      "prepMs": 193.1
     },
     {
       "id": "v-01",
@@ -129,12 +161,12 @@
       "expected": "夜の駅で友達を待つ。",
       "rawText": "夜の駅で友達を待つ。",
       "rawCer": 0,
-      "rawConf": 93,
-      "rawMs": 1655,
+      "rawConf": 86,
+      "rawMs": 162.8,
       "prepText": "夜の駅で友達を待つ。",
       "prepCer": 0,
-      "prepConf": 93,
-      "prepMs": 983.6
+      "prepConf": 87,
+      "prepMs": 146.4
     },
     {
       "id": "v-02",
@@ -144,11 +176,11 @@
       "rawText": "本当に大丈夫ですか。",
       "rawCer": 0,
       "rawConf": 87,
-      "rawMs": 597.8,
+      "rawMs": 135.2,
       "prepText": "本当に大丈夫ですか。",
       "prepCer": 0,
       "prepConf": 89,
-      "prepMs": 480.8
+      "prepMs": 146.3
     },
     {
       "id": "v-03",
@@ -157,12 +189,12 @@
       "expected": "明日また会いましょう。",
       "rawText": "明日また会いましょう。",
       "rawCer": 0,
-      "rawConf": 93,
-      "rawMs": 724.2,
+      "rawConf": 91,
+      "rawMs": 202.2,
       "prepText": "明日また会いましょう。",
       "prepCer": 0,
-      "prepConf": 93,
-      "prepMs": 707.4
+      "prepConf": 91,
+      "prepMs": 182.8
     },
     {
       "id": "s-01",
@@ -172,11 +204,11 @@
       "rawText": "小さがな文字も読めますか ?",
       "rawCer": 0.1667,
       "rawConf": 89,
-      "rawMs": 362.4,
+      "rawMs": 122.6,
       "prepText": "小さな文字も読めますか ?",
       "prepCer": 0.0833,
       "prepConf": 93,
-      "prepMs": 408.6
+      "prepMs": 155.8
     },
     {
       "id": "s-02",
@@ -186,11 +218,11 @@
       "rawText": "次の電車は八時十分です。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 480.9,
+      "rawMs": 170.7,
       "prepText": "次の電車は八時十分です。",
       "prepCer": 0,
       "prepConf": 90,
-      "prepMs": 463.6
+      "prepMs": 210.7
     },
     {
       "id": "s-03",
@@ -200,11 +232,11 @@
       "rawText": "静かにしてください。",
       "rawCer": 0,
       "rawConf": 85,
-      "rawMs": 487.8,
+      "rawMs": 183.8,
       "prepText": "青かにしてください。",
       "prepCer": 0.1,
       "prepConf": 69,
-      "prepMs": 445.8
+      "prepMs": 297.8
     },
     {
       "id": "m-01",
@@ -214,11 +246,11 @@
       "rawText": "コーヒーとパンを食べました。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 400.5,
+      "rawMs": 311.2,
       "prepText": "コーヒーとパンを食べました。",
       "prepCer": 0,
       "prepConf": 94,
-      "prepMs": 402.7
+      "prepMs": 390
     },
     {
       "id": "m-02",
@@ -228,11 +260,11 @@
       "rawText": "新しいプロジェクトを開始する。",
       "rawCer": 0,
       "rawConf": 95,
-      "rawMs": 689.8,
+      "rawMs": 532.6,
       "prepText": "新しいプロジェクトを開始する。",
       "prepCer": 0,
       "prepConf": 95,
-      "prepMs": 666.2
+      "prepMs": 407.8
     },
     {
       "id": "m-03",
@@ -241,12 +273,12 @@
       "expected": "スマホで辞書を調べる。",
       "rawText": "スマホで辞書を調べる。",
       "rawCer": 0,
-      "rawConf": 89,
-      "rawMs": 531,
+      "rawConf": 91,
+      "rawMs": 230.9,
       "prepText": "スマホで辞書を調べる。",
       "prepCer": 0,
       "prepConf": 91,
-      "prepMs": 504.8
+      "prepMs": 200.2
     },
     {
       "id": "lc-01",
@@ -256,11 +288,11 @@
       "rawText": "薄い文字を読み取る。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 344.1,
+      "rawMs": 429.1,
       "prepText": "薄い文字を読み取る。",
       "prepCer": 0,
       "prepConf": 94,
-      "prepMs": 280.3
+      "prepMs": 297.3
     },
     {
       "id": "lc-02",
@@ -270,11 +302,11 @@
       "rawText": "雨の日は家で休む。",
       "rawCer": 0,
       "rawConf": 92,
-      "rawMs": 335.6,
+      "rawMs": 162,
       "prepText": "雨の日は家で休む。",
       "prepCer": 0,
       "prepConf": 90,
-      "prepMs": 367.9
+      "prepMs": 123.3
     },
     {
       "id": "lc-03",
@@ -284,11 +316,11 @@
       "rawText": "空が少しずつ明るくなる。",
       "rawCer": 0,
       "rawConf": 93,
-      "rawMs": 455.9,
+      "rawMs": 132.9,
       "prepText": "空が少しずつ明るくなる。",
       "prepCer": 0,
       "prepConf": 92,
-      "prepMs": 411.3
+      "prepMs": 124.8
     },
     {
       "id": "wd-01",
@@ -298,11 +330,11 @@
       "rawText": "暗い夜道に月が出る。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 651.8,
+      "rawMs": 375.9,
       "prepText": "暗い夜道に月が出る。",
       "prepCer": 0,
       "prepConf": 95,
-      "prepMs": 405.3
+      "prepMs": 212.7
     },
     {
       "id": "wd-02",
@@ -312,11 +344,11 @@
       "rawText": "忘れないでくださいね。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 722.7,
+      "rawMs": 428.1,
       "prepText": "忘れないでくださいね。",
       "prepCer": 0,
       "prepConf": 95,
-      "prepMs": 443.7
+      "prepMs": 195.5
     },
     {
       "id": "wd-03",
@@ -326,11 +358,11 @@
       "rawText": "必ず戻ってきます。",
       "rawCer": 0,
       "rawConf": 93,
-      "rawMs": 887.9,
+      "rawMs": 494.7,
       "prepText": "必ず戻ってきます。",
       "prepCer": 0,
-      "prepConf": 94,
-      "prepMs": 378.7
+      "prepConf": 93,
+      "prepMs": 289.6
     },
     {
       "id": "f-01",
@@ -340,11 +372,11 @@
       "rawText": "日本語の勉強",
       "rawCer": 0,
       "rawConf": 92,
-      "rawMs": 147.8,
+      "rawMs": 104.6,
       "prepText": "日本語の勉強",
       "prepCer": 0,
       "prepConf": 92,
-      "prepMs": 134.8
+      "prepMs": 113.8
     },
     {
       "id": "f-02",
@@ -354,11 +386,11 @@
       "rawText": "学校に行く",
       "rawCer": 0,
       "rawConf": 96,
-      "rawMs": 151.7,
+      "rawMs": 150,
       "prepText": "学校に行く",
       "prepCer": 0,
       "prepConf": 96,
-      "prepMs": 174.6
+      "prepMs": 169.2
     },
     {
       "id": "f-03",
@@ -368,11 +400,11 @@
       "rawText": "時間がない",
       "rawCer": 0,
       "rawConf": 92,
-      "rawMs": 207.6,
+      "rawMs": 227.3,
       "prepText": "時間がない",
       "prepCer": 0,
       "prepConf": 92,
-      "prepMs": 217.5
+      "prepMs": 187.4
     },
     {
       "id": "mr-01",
@@ -382,11 +414,11 @@
       "rawText": "おはよう。\n元気ですか。",
       "rawCer": 0,
       "rawConf": 94,
-      "rawMs": 324.8,
+      "rawMs": 401.1,
       "prepText": "おはよう。\n元気ですか。",
       "prepCer": 0,
       "prepConf": 94,
-      "prepMs": 407.9
+      "prepMs": 429.4
     },
     {
       "id": "mr-02",
@@ -396,11 +428,11 @@
       "rawText": "今どこにいるの。\n駅前だよ。",
       "rawCer": 0,
       "rawConf": 93,
-      "rawMs": 604.1,
+      "rawMs": 561.9,
       "prepText": "今どこにいるの。\n駅前だよ。",
       "prepCer": 0,
       "prepConf": 93,
-      "prepMs": 416.3
+      "prepMs": 380.5
     },
     {
       "id": "mr-03",
@@ -410,11 +442,123 @@
       "rawText": "急いで行こう。\nもうすぐ始まる。",
       "rawCer": 0,
       "rawConf": 92,
-      "rawMs": 486.6,
+      "rawMs": 558.9,
       "prepText": "急いで行こう。\nもうすぐ始まる。",
       "prepCer": 0,
       "prepConf": 93,
-      "prepMs": 470.8
+      "prepMs": 506.4
+    },
+    {
+      "id": "mg-01",
+      "category": "manga_vertical_rtl",
+      "orientation": "vertical",
+      "expected": "人はみな誰にも見せぬ自分を持っている",
+      "rawText": "人はみな\n誰にも見せぬ自分を\n持っている",
+      "rawCer": 0,
+      "rawConf": 94,
+      "rawMs": 453.9,
+      "prepText": "人はみな\n誰にも見せぬ自分を\n持っている",
+      "prepCer": 0,
+      "prepConf": 93,
+      "prepMs": 439.9
+    },
+    {
+      "id": "mg-02",
+      "category": "manga_vertical_rtl",
+      "orientation": "vertical",
+      "expected": "人はみな誰にも見せぬ自分を持っている",
+      "rawText": "人はみな\n誰にも見せぬ自分を\n持っている",
+      "rawCer": 0,
+      "rawConf": 94,
+      "rawMs": 273,
+      "prepText": "人はみな\n誰にも見せぬ自分を\n持っている",
+      "prepCer": 0,
+      "prepConf": 93,
+      "prepMs": 285.5
+    },
+    {
+      "id": "mg-03",
+      "category": "manga_vertical_rtl",
+      "orientation": "vertical",
+      "expected": "君に伝えたいことがある",
+      "rawText": "君に\n伝えたいことが\nある",
+      "rawCer": 0,
+      "rawConf": 94,
+      "rawMs": 124.2,
+      "prepText": "君に\n伝えたいことが\nある",
+      "prepCer": 0,
+      "prepConf": 94,
+      "prepMs": 156.1
+    },
+    {
+      "id": "mg-04",
+      "category": "manga_tight_crop",
+      "orientation": "vertical",
+      "expected": "本当にそれでいいのか",
+      "rawText": "本当に\nそれでいいのか",
+      "rawCer": 0,
+      "rawConf": 94,
+      "rawMs": 89.9,
+      "prepText": "本当に\nそれでいいのか",
+      "prepCer": 0,
+      "prepConf": 93,
+      "prepMs": 113.6
+    },
+    {
+      "id": "mg-05",
+      "category": "manga_tight_crop",
+      "orientation": "horizontal",
+      "expected": "ここで終わるわけにはいかない",
+      "rawText": "ここで終わるわけにはいかない",
+      "rawCer": 0,
+      "rawConf": 94,
+      "rawMs": 106.7,
+      "prepText": "ここで終わるわけにはいかない",
+      "prepCer": 0,
+      "prepConf": 94,
+      "prepMs": 127.5
+    },
+    {
+      "id": "mg-06",
+      "category": "manga_screentone",
+      "orientation": "vertical",
+      "expected": "夜の静寂が心を包む",
+      "rawText": "夜の静寂が\n心を包む",
+      "rawCer": 0,
+      "rawConf": 86,
+      "rawMs": 78.6,
+      "prepText": "夜の前寂が\n心を包む",
+      "prepCer": 0.1111,
+      "prepConf": 83,
+      "prepMs": 105
+    },
+    {
+      "id": "mg-07",
+      "category": "manga_screentone",
+      "orientation": "vertical",
+      "expected": "誰にも言えない秘密",
+      "rawText": "誰にも\n言えない秘密",
+      "rawCer": 0,
+      "rawConf": 92,
+      "rawMs": 86.7,
+      "prepText": "言えない秘密",
+      "prepCer": 0.3333,
+      "prepConf": 77,
+      "prepMs": 90.4
+    },
+    {
+      "id": "mg-08",
+      "category": "manga_vertical_ruby",
+      "orientation": "vertical",
+      "expected": "秘密の約束",
+      "rawText": "秘密の約束",
+      "rawCer": 0,
+      "rawConf": 88,
+      "rawMs": 57.3,
+      "prepText": "秘密の約束",
+      "prepCer": 0,
+      "prepConf": 49,
+      "prepMs": 82.8
     }
   ]
 }

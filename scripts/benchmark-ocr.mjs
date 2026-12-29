@@ -56,7 +56,8 @@ function cer(ref, hyp) {
   return levenshtein(r, h) / r.length;
 }
 
-// 24 original synthetic Japanese samples (3 per category) — zero copyrighted manga assets.
+// 32 original synthetic Japanese samples (24 Phase 5 baseline + 8 Phase 5.1 realistic manga-style)
+// Zero copyrighted manga pages used.
 const SAMPLES = [
   // 1. Horizontal Japanese
   { id: 'h-01', category: 'horizontal', orientation: 'horizontal', text: '今日は静かな夜ですね。', bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Meiryo", sans-serif' },
@@ -83,49 +84,219 @@ const SAMPLES = [
   { id: 'wd-02', category: 'white_on_dark', orientation: 'horizontal', text: '忘れないでくださいね。', bg: '#181818', fg: '#FFFFFF', fontSize: 34, font: '"Yu Gothic", sans-serif', invert: true },
   { id: 'wd-03', category: 'white_on_dark', orientation: 'vertical', text: '必ず戻ってきます。', bg: '#0D1117', fg: '#F0F0F0', fontSize: 34, font: '"MS Mincho", serif', invert: true },
   // 7. Furigana interference
-  { id: 'f-01', category: 'furigana', orientation: 'horizontal', text: '日本語の勉強', ruby: [['日','に'],['本','ほん'],['語','ご'],['勉','べん'],['強','きょう']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Meiryo", sans-serif' },
-  { id: 'f-02', category: 'furigana', orientation: 'horizontal', text: '学校に行く', ruby: [['学','がっ'],['校','こう'],['行','い']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Yu Gothic", sans-serif' },
-  { id: 'f-03', category: 'furigana', orientation: 'horizontal', text: '時間がない', ruby: [['時','じ'],['間','かん']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Meiryo", sans-serif' },
+  { id: 'f-01', category: 'furigana', orientation: 'horizontal', text: '日本語の勉強', ruby: [['日', 'に'], ['本', 'ほん'], ['語', 'ご'], ['勉', 'べん'], ['強', 'きょう']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Meiryo", sans-serif' },
+  { id: 'f-02', category: 'furigana', orientation: 'horizontal', text: '学校に行く', ruby: [['学', 'がっ'], ['校', 'こう'], ['行', 'い']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Yu Gothic", sans-serif' },
+  { id: 'f-03', category: 'furigana', orientation: 'horizontal', text: '時間がない', ruby: [['時', 'じ'], ['間', 'かん']], bg: '#FFFFFF', fg: '#111111', fontSize: 34, font: '"Meiryo", sans-serif' },
   // 8. Multi-region (composite text block simulating two speech lines)
   { id: 'mr-01', category: 'multi_region', orientation: 'horizontal', text: 'おはよう。\n元気ですか。', lines: ['おはよう。', '元気ですか。'], bg: '#FFFFFF', fg: '#111111', fontSize: 32, font: '"Meiryo", sans-serif' },
   { id: 'mr-02', category: 'multi_region', orientation: 'horizontal', text: '今どこにいるの。\n駅前だよ。', lines: ['今どこにいるの。', '駅前だよ。'], bg: '#FFFFFF', fg: '#111111', fontSize: 32, font: '"Yu Gothic", sans-serif' },
   { id: 'mr-03', category: 'multi_region', orientation: 'horizontal', text: '急いで行こう。\nもうすぐ始まる。', lines: ['急いで行こう。', 'もうすぐ始まる。'], bg: '#FFFFFF', fg: '#111111', fontSize: 30, font: '"Meiryo", sans-serif' },
+  // 9. Phase 5.1 Realistic manga-style vertical / RTL multi-column / tight crop / screentone fixtures
+  {
+    id: 'mg-01',
+    category: 'manga_vertical_rtl',
+    orientation: 'vertical',
+    text: '人はみな誰にも見せぬ自分を持っている',
+    columns: ['人はみな', '誰にも見せぬ自分を', '持っている'],
+    bg: '#FFFFFF',
+    fg: '#111111',
+    fontSize: 28,
+    font: '"Yu Mincho", "MS Mincho", serif',
+    pad: 2,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+  },
+  {
+    id: 'mg-02',
+    category: 'manga_vertical_rtl',
+    orientation: 'vertical',
+    text: '人はみな誰にも見せぬ自分を持っている',
+    columns: ['人はみな', '誰にも見せぬ自分を', '持っている'],
+    bg: '#F7F7F5',
+    fg: '#1A1A1A',
+    fontSize: 24,
+    font: '"MS Mincho", serif',
+    pad: 4,
+    halftone: true,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+  },
+  {
+    id: 'mg-03',
+    category: 'manga_vertical_rtl',
+    orientation: 'vertical',
+    text: '君に伝えたいことがある',
+    columns: ['君に', '伝えたいことが', 'ある'],
+    bg: '#FFFFFF',
+    fg: '#111111',
+    fontSize: 26,
+    font: '"Yu Mincho", "MS Mincho", serif',
+    pad: 3,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+  },
+  {
+    id: 'mg-04',
+    category: 'manga_tight_crop',
+    orientation: 'vertical',
+    text: '本当にそれでいいのか',
+    columns: ['本当に', 'それでいいのか'],
+    bg: '#FFFFFF',
+    fg: '#111111',
+    fontSize: 22,
+    font: '"Meiryo", sans-serif',
+    pad: 1,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 24,
+    denoise: true,
+  },
+  {
+    id: 'mg-05',
+    category: 'manga_tight_crop',
+    orientation: 'horizontal',
+    text: 'ここで終わるわけにはいかない',
+    bg: '#FFFFFF',
+    fg: '#111111',
+    fontSize: 20,
+    font: '"MS Mincho", serif',
+    pad: 2,
+    upscale: 2,
+    contrast: 1.3,
+    padding: 18,
+    denoise: true,
+  },
+  {
+    id: 'mg-06',
+    category: 'manga_screentone',
+    orientation: 'vertical',
+    text: '夜の静寂が心を包む',
+    columns: ['夜の静寂が', '心を包む'],
+    bg: '#EFEFEF',
+    fg: '#141414',
+    fontSize: 26,
+    font: '"Yu Mincho", "MS Mincho", serif',
+    pad: 12,
+    halftone: true,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+    adaptiveThreshold: true,
+  },
+  {
+    id: 'mg-07',
+    category: 'manga_screentone',
+    orientation: 'vertical',
+    text: '誰にも言えない秘密',
+    columns: ['誰にも', '言えない秘密'],
+    bg: '#EAEAEA',
+    fg: '#181818',
+    fontSize: 26,
+    font: '"MS Mincho", serif',
+    pad: 10,
+    halftone: true,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+    adaptiveThreshold: true,
+  },
+  {
+    id: 'mg-08',
+    category: 'manga_vertical_ruby',
+    orientation: 'vertical',
+    text: '秘密の約束',
+    columns: ['秘密の約束'],
+    verticalRuby: [['秘', 'ひ'], ['密', 'みつ'], ['約', 'やく'], ['束', 'そく']],
+    bg: '#FFFFFF',
+    fg: '#111111',
+    fontSize: 30,
+    font: '"Yu Mincho", "MS Mincho", serif',
+    pad: 14,
+    upscale: 2,
+    contrast: 1.35,
+    padding: 20,
+    denoise: true,
+  },
 ];
 
 async function renderSyntheticSamples() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
 
   const rendered = [];
   for (const sample of SAMPLES) {
     const rawDataUrl = await page.evaluate((s) => {
       const canvas = document.createElement('canvas');
-      const pad = 28;
+      const pad = s.pad ?? 28;
+
+      const drawHalftone = (ctx, w, h) => {
+        if (!s.halftone) return;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        for (let y = 3; y < h; y += 6) {
+          for (let x = ((y / 6) % 2) * 3; x < w; x += 6) {
+            ctx.beginPath();
+            ctx.arc(x, y, 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      };
+
       if (s.orientation === 'vertical') {
-        const chars = Array.from(s.text);
-        canvas.width = Math.max(110, s.fontSize * 3);
-        canvas.height = chars.length * Math.round(s.fontSize * 1.18) + pad * 2;
+        const cols = s.columns ?? [s.text];
+        const colW = Math.round(s.fontSize * (s.verticalRuby ? 2.1 : 1.55));
+        const maxChars = Math.max(...cols.map((c) => Array.from(c).length));
+        const stepY = Math.round(s.fontSize * 1.16);
+        canvas.width = Math.max(96, cols.length * colW + pad * 2);
+        canvas.height = maxChars * stepY + pad * 2;
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = s.bg;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawHalftone(ctx, canvas.width, canvas.height);
         ctx.fillStyle = s.fg;
-        ctx.font = `${s.fontSize}px ${s.font}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        const cx = canvas.width / 2;
-        chars.forEach((ch, idx) => {
-          ctx.fillText(ch, cx, pad + idx * Math.round(s.fontSize * 1.18));
+        const vRuby = new Map(s.verticalRuby ?? []);
+
+        // Render right-to-left columns exactly like Japanese manga
+        cols.forEach((colText, colIdx) => {
+          const cx = canvas.width - pad - colIdx * colW - Math.round(colW / 2);
+          Array.from(colText).forEach((ch, rowIdx) => {
+            const cy = pad + rowIdx * stepY;
+            ctx.font = `${s.fontSize}px ${s.font}`;
+            ctx.fillText(ch, cx, cy);
+            const rt = vRuby.get(ch);
+            if (rt) {
+              ctx.font = `${Math.round(s.fontSize * 0.34)}px ${s.font}`;
+              const rtChars = Array.from(rt);
+              rtChars.forEach((rc, rIdx) => {
+                ctx.fillText(
+                  rc,
+                  cx + Math.round(s.fontSize * 0.68),
+                  cy + rIdx * Math.round(s.fontSize * 0.38),
+                );
+              });
+            }
+          });
         });
       } else {
         const lines = s.lines ?? [s.text];
         const maxLen = Math.max(...lines.map((l) => Array.from(l).length));
         const extraTop = s.ruby ? Math.round(s.fontSize * 0.55) : 0;
-        canvas.width = Math.max(240, maxLen * Math.round(s.fontSize * 1.12) + pad * 2);
+        canvas.width = Math.max(220, maxLen * Math.round(s.fontSize * 1.12) + pad * 2);
         canvas.height = lines.length * Math.round(s.fontSize * 1.55) + pad * 2 + extraTop;
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = s.bg;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawHalftone(ctx, canvas.width, canvas.height);
         ctx.fillStyle = s.fg;
         ctx.font = `${s.fontSize}px ${s.font}`;
         ctx.textBaseline = 'top';
@@ -160,17 +331,23 @@ async function renderSyntheticSamples() {
         img.src = dataUrl;
         await img.decode();
         const scale = opts.upscale ?? 1;
+        const pad = opts.padding ?? 0;
+        const contentW = Math.round(img.width * scale);
+        const contentH = Math.round(img.height * scale);
+        const outW = contentW + pad * 2;
+        const outH = contentH + pad * 2;
+
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
+        canvas.width = outW;
+        canvas.height = outH;
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, outW, outH);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, pad, pad, contentW, contentH);
 
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, outW, outH);
         const d = imgData.data;
         const contrast = opts.contrast ?? 1.25;
         let lumMid = 128;
@@ -182,20 +359,85 @@ async function renderSyntheticSamples() {
             if (lum < minLum) minLum = lum;
             if (lum > maxLum) maxLum = lum;
           }
-          if (maxLum - minLum >= 8) {
-            lumMid = (minLum + maxLum) / 2;
-          }
+          if (maxLum - minLum >= 8) lumMid = (minLum + maxLum) / 2;
         }
-        for (let i = 0; i < d.length; i += 4) {
+
+        let gray = new Uint8Array(outW * outH);
+        for (let p = 0, i = 0; p < gray.length; p += 1, i += 4) {
           let lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
           lum = (lum - lumMid) * contrast + 128;
           if (opts.invert) lum = 255 - lum;
-          if (opts.threshold !== undefined) lum = lum >= opts.threshold ? 255 : 0;
-          const v = Math.max(0, Math.min(255, Math.round(lum)));
-          d[i] = v;
-          d[i + 1] = v;
-          d[i + 2] = v;
-          d[i + 3] = 255;
+          gray[p] = Math.max(0, Math.min(255, Math.round(lum)));
+        }
+
+        if (opts.denoise && outW >= 3 && outH >= 3) {
+          const out = new Uint8Array(gray.length);
+          const win = new Uint8Array(9);
+          for (let y = 0; y < outH; y += 1) {
+            for (let x = 0; x < outW; x += 1) {
+              if (x === 0 || y === 0 || x === outW - 1 || y === outH - 1) {
+                out[y * outW + x] = gray[y * outW + x];
+                continue;
+              }
+              let k = 0;
+              for (let dy = -1; dy <= 1; dy += 1) {
+                for (let dx = -1; dx <= 1; dx += 1) {
+                  win[k++] = gray[(y + dy) * outW + x + dx];
+                }
+              }
+              win.sort();
+              out[y * outW + x] = win[4];
+            }
+          }
+          gray = out;
+        }
+
+        if (opts.adaptiveThreshold) {
+          const radius = 23;
+          const offset = 18;
+          const stride = outW + 1;
+          const integral = new Float64Array(stride * (outH + 1));
+          for (let y = 0; y < outH; y += 1) {
+            let rowSum = 0;
+            for (let x = 0; x < outW; x += 1) {
+              rowSum += gray[y * outW + x];
+              integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + rowSum;
+            }
+          }
+          const out = new Uint8Array(gray.length);
+          for (let y = 0; y < outH; y += 1) {
+            const y0 = Math.max(0, y - radius);
+            const y1 = Math.min(outH - 1, y + radius);
+            for (let x = 0; x < outW; x += 1) {
+              const x0 = Math.max(0, x - radius);
+              const x1 = Math.min(outW - 1, x + radius);
+              const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+              const sum =
+                integral[(y1 + 1) * stride + x1 + 1] -
+                integral[y0 * stride + x1 + 1] -
+                integral[(y1 + 1) * stride + x0] +
+                integral[y0 * stride + x0];
+              out[y * outW + x] = gray[y * outW + x] < sum / count - offset ? 0 : 255;
+            }
+          }
+          gray = out;
+        } else if (opts.threshold !== undefined) {
+          for (let p = 0; p < gray.length; p += 1) {
+            gray[p] = gray[p] >= opts.threshold ? 255 : 0;
+          }
+        }
+
+        for (let y = 0; y < outH; y += 1) {
+          const isYPad = pad > 0 && (y < pad || y >= outH - pad);
+          for (let x = 0; x < outW; x += 1) {
+            const p = y * outW + x;
+            const i = p * 4;
+            const v = isYPad || (pad > 0 && (x < pad || x >= outW - pad)) ? 255 : gray[p];
+            d[i] = v;
+            d[i + 1] = v;
+            d[i + 2] = v;
+            d[i + 3] = 255;
+          }
         }
         ctx.putImageData(imgData, 0, 0);
         return canvas.toDataURL('image/png');
@@ -205,10 +447,8 @@ async function renderSyntheticSamples() {
 
     const rawBuf = Buffer.from(rawDataUrl.split(',')[1], 'base64');
     const prepBuf = Buffer.from(prepDataUrl.split(',')[1], 'base64');
-    const rawPath = path.join(OUT_DIR, `${sample.id}.raw.png`);
-    const prepPath = path.join(OUT_DIR, `${sample.id}.prep.png`);
-    fs.writeFileSync(rawPath, rawBuf);
-    fs.writeFileSync(prepPath, prepBuf);
+    fs.writeFileSync(path.join(OUT_DIR, `${sample.id}.raw.png`), rawBuf);
+    fs.writeFileSync(path.join(OUT_DIR, `${sample.id}.prep.png`), prepBuf);
     rendered.push({ ...sample, rawBuf, prepBuf });
   }
 
@@ -226,7 +466,7 @@ function getDirSize(dir) {
 }
 
 async function main() {
-  console.log('Generating 24 original synthetic Japanese OCR samples...');
+  console.log('Generating 32 original synthetic Japanese & manga-style OCR samples...');
   const samples = await renderSyntheticSamples();
   const assetBytes = getDirSize(path.join(ROOT, 'apps', 'web', 'public', 'ocr'));
 
@@ -243,6 +483,8 @@ async function main() {
 
   const results = [];
   let peakRss = process.memoryUsage().rss;
+  let coldHorizMs = null;
+  let coldVertMs = null;
 
   for (const s of samples) {
     const worker = s.orientation === 'vertical' ? vertWorker : jpnWorker;
@@ -250,6 +492,8 @@ async function main() {
     const rawT0 = performance.now();
     const rawOut = await worker.recognize(s.rawBuf);
     const rawMs = performance.now() - rawT0;
+    if (s.orientation === 'horizontal' && coldHorizMs === null) coldHorizMs = rawMs;
+    if (s.orientation === 'vertical' && coldVertMs === null) coldVertMs = rawMs;
     const rawText = cleanText(rawOut.data.text);
     const rawCer = cer(s.text, rawText);
 
@@ -296,6 +540,7 @@ async function main() {
 
   const horiz = results.filter((r) => r.orientation === 'horizontal');
   const vert = results.filter((r) => r.orientation === 'vertical');
+  const mangaOnly = results.filter((r) => r.id.startsWith('mg-'));
 
   const summary = {
     sampleCount: results.length,
@@ -304,10 +549,14 @@ async function main() {
     totalOcrAssetsMB: Number((assetBytes / (1024 * 1024)).toFixed(2)),
     initJpnMs: Number(initJpnMs.toFixed(1)),
     initVertMs: Number(initVertMs.toFixed(1)),
+    coldHorizRecognizeMs: Number((coldHorizMs ?? 0).toFixed(1)),
+    coldVertRecognizeMs: Number((coldVertMs ?? 0).toFixed(1)),
     rssStartMB: Number((memStart / (1024 * 1024)).toFixed(1)),
     rssPeakMB: Number((peakRss / (1024 * 1024)).toFixed(1)),
     overallAvgRawCer: Number(avg(results.map((r) => r.rawCer)).toFixed(4)),
     overallAvgPrepCer: Number(avg(results.map((r) => r.prepCer)).toFixed(4)),
+    mangaSubsetAvgRawCer: Number(avg(mangaOnly.map((r) => r.rawCer)).toFixed(4)),
+    mangaSubsetAvgPrepCer: Number(avg(mangaOnly.map((r) => r.prepCer)).toFixed(4)),
     overallAvgRawMs: Number(avg(results.map((r) => r.rawMs)).toFixed(1)),
     overallAvgPrepMs: Number(avg(results.map((r) => r.prepMs)).toFixed(1)),
     horizontal: {
@@ -330,16 +579,21 @@ async function main() {
     'utf8',
   );
 
-  console.log('\n=== REAL TESSERACT.JS 24-SAMPLE OCR BENCHMARK ===');
+  // Clean up temporary preprocessed PNGs so only raw fixtures stay in repo
+  for (const s of samples) {
+    fs.rmSync(path.join(OUT_DIR, `${s.id}.prep.png`), { force: true });
+  }
+
+  console.log('\n=== REAL TESSERACT.JS 32-SAMPLE OCR BENCHMARK (Phase 5.1) ===');
   console.log(`Assets: ${summary.totalOcrAssetsMB} MB | Init jpn: ${summary.initJpnMs} ms | Init jpn_vert: ${summary.initVertMs} ms`);
+  console.log(`Cold recognize: jpn ${summary.coldHorizRecognizeMs} ms | jpn_vert ${summary.coldVertRecognizeMs} ms`);
   console.log(`RSS start: ${summary.rssStartMB} MB | peak: ${summary.rssPeakMB} MB`);
   console.log(`Overall CER raw: ${(summary.overallAvgRawCer * 100).toFixed(2)}% -> preprocessed: ${(summary.overallAvgPrepCer * 100).toFixed(2)}%`);
+  console.log(`Manga subset (n=${mangaOnly.length}): raw ${(summary.mangaSubsetAvgRawCer * 100).toFixed(2)}% -> manga preset ${(summary.mangaSubsetAvgPrepCer * 100).toFixed(2)}%`);
   console.log(`Avg latency raw: ${summary.overallAvgRawMs} ms | prep: ${summary.overallAvgPrepMs} ms`);
-  console.log(`Horizontal (n=${horiz.length}): raw ${(summary.horizontal.avgRawCer * 100).toFixed(2)}% -> prep ${(summary.horizontal.avgPrepCer * 100).toFixed(2)}%`);
-  console.log(`Vertical   (n=${vert.length}): raw ${(summary.vertical.avgRawCer * 100).toFixed(2)}% -> prep ${(summary.vertical.avgPrepCer * 100).toFixed(2)}%`);
   console.log('\nBy category:');
   for (const [cat, stats] of Object.entries(byCat)) {
-    console.log(`  - ${cat.padEnd(18)}: raw ${(stats.avgRawCer * 100).toFixed(2)}% -> prep ${(stats.avgPrepCer * 100).toFixed(2)}% (${stats.avgPrepMs} ms)`);
+    console.log(`  - ${cat.padEnd(20)}: raw ${(stats.avgRawCer * 100).toFixed(2)}% -> prep ${(stats.avgPrepCer * 100).toFixed(2)}% (${stats.avgPrepMs} ms)`);
   }
 }
 
