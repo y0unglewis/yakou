@@ -634,8 +634,11 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
               style={{ width: 'auto' }}
               value={orientation}
               onChange={(e) => {
-                setOrientation(e.target.value as OcrOrientation);
+                const nextOrient = e.target.value as OcrOrientation;
+                setOrientation(nextOrient);
                 setPresetId('custom');
+                // Reset PSM to 'auto' so horizontal uses PSM 6 and vertical uses PSM 5 cleanly
+                setPreprocess((p) => ({ ...p, psm: 'auto' }));
               }}
               aria-label="Hướng chữ OCR"
             >

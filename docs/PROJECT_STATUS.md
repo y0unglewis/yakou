@@ -2,6 +2,7 @@
 
 Last updated: 2026-12-29  
 Branch: `feat/foundation-dictionary`  
+Draft PR: https://github.com/y0unglewis/yakou/pull/1 (base: `develop`, **do not merge without explicit approval**)  
 Distribution status: Proprietary (`UNLICENSED`), local Developer Mode testing only (not published to Chrome Web Store).
 
 ## Completed Phases
@@ -14,30 +15,29 @@ Distribution status: Proprietary (`UNLICENSED`), local Developer Mode testing on
 | Phase 3 | `@yakou/srs-engine` (`ts-fsrs` v5.4.2, MIT), Dexie v4, 7 independent card types, Yakou Learn, Undo, 13-field Anki TSV/CSV interop (APKG deferred) | Complete |
 | Phase 4 | `@yakou/reader-engine`, Dexie v5, paste/TXT/DRM-free EPUB3+2/transfer, 5 reading modes, adaptive furigana, Midnight/Ivory/Sepia, horizontal & `vertical-rl` tategaki, multi-sentence mining, active timer, lazy chunks | Complete |
 | Phase 5 | `@yakou/ocr-engine` (`tesseract.js` v7.0.0 + `jpn`/`jpn_vert` `4.0.0_best_int`), SHA-256 local asset sync (`15.14 MB`), MV3 Screenshot OCR, lazy Manga Studio, Dexie v6 `ocrAttachments`, off-main-thread EPUB Web Worker, SW `yakou-ocr-v1` | Complete |
+| Phase 5.1 | Clean-checkout CI fix (`--emitDeclarationOnly`), manga OCR presets (`manga-vertical`, `manga-horizontal`, `small-text`, `white-on-dark`), 3×3 median denoise, integral-image adaptive thresholding, quiet-zone padding, explicit retry preset flow, PSM-auto reset on orientation change, 32-sample synthetic benchmark, JA/ZH-Hans/ZH-Hant/ambiguous-Han language detection, compact expandable `DictionaryResultView` | Complete |
+| Phase 5.2 | Extension-only `GeminiVisionOcrProvider` (BYOK, separate `externalImageConsent`, zero fabricated AI confidence scores, trusted-only `VISION_OCR_REGIONS`/`CANCEL_VISION_OCR` RPCs), numbered image batching (`image-batcher.ts`, RTL reading order, zero truncation, partial-batch selective retry), Dexie v7 settings migration, `TextRegionDetector` / `ManualRegionDetector` contract & Phase 5.3 design docs | Complete |
 
-## Verified Metrics (Phase 5 HEAD)
+## Verified Metrics (Phase 5.1 & 5.2)
 
-- **Build:** 11 / 11 targets passed (9 packages + `apps/extension` + `apps/web`).
-- **Typecheck:** 11 / 11 targets passed (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `verbatimModuleSyntax`).
-- **Lint:** ESLint 0 errors (`apps/*/public/ocr/**` ignored as vendored third-party artifacts).
-- **Unit & Integration Tests (Vitest):** 16 / 16 test files, **92 / 92 tests passed** (including real Node Tesseract.js horizontal & vertical fixture recognition).
-- **E2E Tests (Playwright):** **10 / 10 tests passed** (8 Phase 1–4 regressions + Manga Studio real browser OCR/tablet/offline + MV3 extension real OCR/CSP `'wasm-unsafe-eval'`/RPC security attacks).
-- **Secret Scan:** Passed (`186` files checked, including build artifacts).
-- **Unpacked Extension Path:** `C:\Users\LEWIS\.gemini\antigravity\scratch\yakou\apps\extension\.output\chrome-mv3` (**23.86 MB** / `25,019,128 bytes`).
-- **Web Dist Size:** **23.63 MB** (`24,779,805 bytes`); `assets/` `0.92 MB` (`index.js` `138.72 kB` / `38.26 kB` gzip; `MangaWorkspace` `34.79 kB` / `12.60 kB` gzip; `vendor-tesseract` `15.90 kB` / `6.87 kB` gzip; `epub.worker` `170.37 kB`).
-- **24-Sample Synthetic Real OCR Benchmark (`tesseract.js@7.0.0`, `4.0.0_best_int`):**
-  - Assets: `15.14 MB` (`worker.min.js` + 3 LSTM `.wasm.js` cores + `jpn` + `jpn_vert` + licenses)
-  - Init time: `jpn` `3281.5 ms`, `jpn_vert` `3652.2 ms`
-  - Memory RSS: start `116.7 MB`, peak `243.2 MB` (Node benchmark holding 2 workers simultaneously; runtime app enforces max 1 active worker)
-  - Overall CER: raw `0.69%` → preprocessed `0.76%`
-  - Horizontal (`n=18`): raw `0.93%` → preprocessed `0.46%`
-  - Vertical (`n=6`): raw `0.00%` → preprocessed `1.67%`
-  - Avg latency: raw `593.4 ms` → preprocessed `467.0 ms`
-  - Low-contrast (`n=3`): `0.00%` raw and `0.00%` preprocessed after midpoint-centered contrast fix (previously `59.26%` with fixed midpoint `128`).
+- **Clean-checkout Typecheck:** 11 / 11 targets passed (GitHub Actions CI green since `1d955b8`).
+- **Build:** 11 / 11 targets passed (9 packages + `apps/extension` `23.90 MB` + `apps/web` `23.64 MB`).
+- **Lint:** ESLint 0 errors.
+- **Unit & Integration Tests (Vitest):** 17 / 17 test files, **106 / 106 tests passed** (includes real Node Tesseract.js horizontal & vertical fixture recognition + Vision security/batching/consent tests).
+- **E2E Tests (Playwright):** **10 / 10 tests passed** (8 Phase 1–4 regressions + Manga Studio real browser OCR/tablet/offline + MV3 extension real `options.html#ocr` OCR, CSP `'wasm-unsafe-eval'`, screenshot RPC attacks & `VISION_OCR_REGIONS` Local-mode rejection).
+- **Secret Scan:** Passed (`211` files checked, including build artifacts).
+- **Unpacked Extension Path:** `C:\Users\LEWIS\.gemini\antigravity\scratch\yakou\apps\extension\.output\chrome-mv3` (`25,060,939 bytes`).
+- **32-Sample Real Synthetic OCR Benchmark (`tesseract.js@7.0.0`, `4.0.0_best_int`):**
+  - Assets: `15.14 MB` | Init: `jpn` `752.7 ms`, `jpn_vert` `510.2 ms`
+  - Cold recognize: `jpn` `241.5 ms`, `jpn_vert` `162.8 ms`
+  - RSS (2 simultaneous benchmark workers): start `109.7 MB`, peak `249.1 MB`
+  - Overall CER: raw `0.52%` → preprocessed `1.96%` (avg `246.4 ms` raw / `220.2 ms` prep)
+  - `manga_vertical_rtl` (incl. `人はみな誰にも見せぬ自分を持っている`), `manga_tight_crop`, `manga_vertical_ruby`: **0.00%** raw and **0.00%** preprocessed
+  - `manga_screentone`: `0.00%` raw vs `22.22%` preprocessed (adaptive threshold tuned from radius `11`/offset `10` at `66.67%` down to radius `23`/offset `18` at `22.22%`)
 
-## Known Limitations & Planned Next Steps
+## Remaining Limitations
 
-- **OCR:** Synthetic font benchmark does not guarantee identical CER on stylized manga fonts, hand-lettering, screentones, or dense furigana. Automatic speech-bubble detection is intentionally not implemented (manual region drawing + ordering).
-- **Extension Screenshot OCR:** Interactive pointer-drag `captureVisibleTab` across real desktop monitors/zoom levels was audited and security-tested via RPC guards; live drag-crop smoke testing should still be performed manually in Chrome Developer Mode.
-- **Native APKG / AnkiConnect:** Deferred (planned for Phase 6) — 13-field Anki TSV/CSV remains the verified interoperability path.
-- **Gemini BYOK:** Extension-only (`apps/web` intentionally excludes Gemini keys and Gemini Vision). Real Gemini API calls require a user-owned key.
+- Live Gemini Vision API calls remain **unverified** (requires an authorized user-owned API key; all automated tests use strict mocked HTTP responses).
+- Real-world stylized manga fonts, hand-lettering, and dense screentones can still produce lower Tesseract confidence than synthetic font fixtures; keep raw/edited text separate and retry with alternate presets or opt-in Hybrid Vision.
+- Automatic speech-bubble detection and bubble-adjacent on-page translation overlays are intentionally deferred to **Phase 5.3** (`ManualRegionDetector` is the active default).
+- Native APKG export and AnkiConnect remain deferred to Phase 6.

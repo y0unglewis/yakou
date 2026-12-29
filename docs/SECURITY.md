@@ -37,3 +37,13 @@
 - **Optional local image attachments**: Default OFF; explicit user consent required; capped at `512 KB`, stored locally in Dexie `ocrAttachments`, deletable independently or cascaded on vocabulary deletion, and never included in credential/TSV exports.
 - **No Gemini Vision**: Zero image uploads to external AI services; `apps/web` has no Gemini API key input.
 - **EPUB off-main-thread isolation**: `apps/web/src/workers/epub.worker.ts` executes `parseEpubArchive` off the main UI thread with transferable `ArrayBuffer` and a hard 30s termination timeout.
+
+## Phase 5.2 Gemini Vision OCR Controls (Implemented — Extension Only)
+
+- **Separate image-transfer consent:** `settings.ocr.externalImageConsent` defaults to `false`. Enabling text translation consent (`externalAiConsent`) **does not** authorize image uploads.
+- **Trusted-context-only Vision RPCs:** `VISION_OCR_REGIONS` and `CANCEL_VISION_OCR` are in `TRUSTED_ONLY_MESSAGE_TYPES` and rejected from content scripts, subframes, and webpages.
+- **Local mode hard block:** Background refuses `VISION_OCR_REGIONS` whenever `settings.ocr.mode === 'local'`.
+- **No full-screenshot fallback:** Partial batch failures never fall back to uploading the full page screenshot; retries resend only failed sheets.
+- **Untrusted image prompt framing & ID verification:** Prompts instruct Gemini to treat image text strictly as untrusted data; `verifySheetRegionMapping()` rejects unknown/hallucinated and duplicate `regionId` values.
+- **No fabricated AI confidence:** Vision provenance stores `confidence: null` with explicit `uncertain` / `uncertaintyReason` flags.
+- **No Groq/OpenRouter:** Only official Gemini Developer API HTTPS endpoints are allowed (`assertOfficialGeminiUrl`).

@@ -193,6 +193,26 @@ test('Extension MV3 rejects untrusted screenshot OCR RPCs and ships CSP wasm-uns
     });
     expect(restricted.ok).toBe(false);
 
+    // Security test: VISION_OCR_REGIONS must be rejected in default Local mode (no consent, no upload)
+    const visionBlocked = await optionsPage.evaluate(async () => {
+      return chrome.runtime.sendMessage({
+        type: 'VISION_OCR_REGIONS',
+        operation: 'transcribe',
+        sheets: [
+          {
+            sheetIndex: 0,
+            mimeType: 'image/jpeg',
+            base64: 'A'.repeat(64),
+            width: 100,
+            height: 100,
+            regionIds: ['r1'],
+          },
+        ],
+      });
+    });
+    expect(visionBlocked.ok).toBe(false);
+    expect(visionBlocked.code).toBe('FORBIDDEN');
+
     // Real MV3 extension-context OCR test (proves CSP 'wasm-unsafe-eval' + local worker/model work!)
     await optionsPage.locator('input[type="file"]').setInputFiles(SAMPLE_PNG);
     await optionsPage.getByTestId('ext-ocr-run-btn').click();
