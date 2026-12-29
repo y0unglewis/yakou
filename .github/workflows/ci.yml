@@ -31,6 +31,9 @@ jobs:
       - name: Build seed dictionary
         run: pnpm run dict:build:seed
 
+      - name: Sync local OCR assets
+        run: pnpm run ocr:sync
+
       - name: Typecheck
         run: pnpm run typecheck
 
