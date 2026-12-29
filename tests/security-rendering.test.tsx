@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DictionaryResultView, VocabularyManagerView } from '@yakou/ui';
 import type { LookupResponse, VocabularyItem } from '@yakou/shared-types';
@@ -86,5 +86,87 @@ describe('Untrusted text rendering safety', () => {
 
     expect(container.querySelector('a')).toBeNull();
     expect(screen.getByText('Malicious Link')).toBeInTheDocument();
+  });
+
+  it('renders compact overlay with single missing-VI warning, inline Hán Việt, and expandable senses/Kanji', () => {
+    const response: LookupResponse = {
+      query: '留学',
+      normalizedQuery: '留学',
+      isSentence: false,
+      status: 'ok',
+      elapsedMs: 1,
+      tokens: [],
+      candidates: [
+        {
+          entry: {
+            id: 'jm:ryugaku',
+            headword: '留学',
+            reading: 'りゅうがく',
+            altHeadwords: [],
+            altReadings: [],
+            kanji: ['留', '学'],
+            pos: ['n', 'vs'],
+            jlptLevel: 'N4',
+            isCommon: true,
+            sources: ['jmdict'],
+            senses: [
+              {
+                senseNumber: 1,
+                pos: ['n', 'vs'],
+                meaningsEn: ['studying abroad'],
+                meaningsVi: [],
+                viStatus: 'unavailable',
+              },
+              {
+                senseNumber: 2,
+                pos: ['n'],
+                meaningsEn: ['academic exchange'],
+                meaningsVi: [],
+                viStatus: 'unavailable',
+              },
+            ],
+          },
+          matchType: 'exact',
+          score: 100,
+          matchedTerm: '留学',
+          ruby: [{ text: '留学', reading: 'りゅうがく' }],
+          kanjiDetails: [
+            {
+              character: '留',
+              sinoVi: ['lưu'],
+              onReadings: ['リュウ'],
+              kunReadings: ['と.める'],
+              meaningsEn: ['detain'],
+              strokeCount: 10,
+            },
+            {
+              character: '学',
+              sinoVi: ['học'],
+              onReadings: ['ガク'],
+              kunReadings: ['まな.ぶ'],
+              meaningsEn: ['study'],
+              strokeCount: 8,
+            },
+          ],
+        },
+      ],
+    };
+
+    render(<DictionaryResultView response={response} locale="vi" compact />);
+    // Single missing-VI notice per entry (never repeated for sense #2)
+    expect(screen.getAllByTestId('vi-unavailable-once')).toHaveLength(1);
+    // Inline Hán Việt summary visible in header immediately
+    expect(screen.getByText(/lưu học/i)).toBeInTheDocument();
+    // Secondary sense and Kanji grid are collapsed initially in compact mode
+    expect(screen.queryByText('academic exchange')).toBeNull();
+    expect(screen.queryByText('ON: リュウ')).toBeNull();
+
+    // Expand secondary senses & Kanji details
+    fireEvent.click(screen.getByTestId('toggle-more-senses-btn'));
+    expect(screen.getByText('academic exchange')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('toggle-kanji-details-btn'));
+    expect(screen.getByText('ON: リュウ')).toBeInTheDocument();
+    expect(screen.getByText('ON: ガク')).toBeInTheDocument();
   });
 });

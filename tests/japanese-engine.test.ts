@@ -3,6 +3,7 @@ import {
   buildRubySegments,
   containsJapanese,
   deinflect,
+  detectTextLanguage,
   extractKanji,
   extractSurroundingSentence,
   isKanaOnly,
@@ -13,6 +14,7 @@ import {
   RULE_ADJ_I,
   RULE_V1,
   RULE_V5,
+  SessionLanguageTracker,
   toHiragana,
   toKatakana,
 } from '@yakou/japanese-engine';
@@ -111,5 +113,32 @@ describe('Furigana ruby alignment', () => {
       { text: 'わらず' },
     ]);
     expect(buildRubySegments('あきらめる', 'あきらめる')).toEqual([{ text: 'あきらめる' }]);
+  });
+});
+
+describe('Contextual JA / ZH language detection', () => {
+  it('distinguishes Japanese, Simplified Chinese, Traditional Chinese, mixed, and ambiguous Han', () => {
+    expect(detectTextLanguage('今日は静かな夜ですね。').language).toBe('ja');
+    expect(detectTextLanguage('食べませんでした').language).toBe('ja');
+    expect(detectTextLanguage('我们说话请给我').language).toBe('zh-Hans');
+    expect(detectTextLanguage('這們說嘅唔喺').language).toBe('zh-Hant');
+    // Shared Han / Japanese Shinjitai must NOT be misclassified as Chinese
+    expect(detectTextLanguage('国学駅体').language).toBe('ambiguous-han');
+    expect(detectTextLanguage('夜行').language).toBe('ambiguous-han');
+    expect(detectTextLanguage('留学').language).toBe('ambiguous-han');
+    expect(detectTextLanguage('これは这们说话です').language).toBe('mixed');
+    expect(detectTextLanguage('Hello 123').language).toBe('other');
+  });
+
+  it('tracks, switches, overrides, and resets session language', () => {
+    const tracker = new SessionLanguageTracker();
+    expect(tracker.getCurrent()).toBeNull();
+    expect(tracker.update(['夜は静かだ'])).toBe('ja');
+    expect(tracker.update(['夜行'])).toBe('ja');
+    expect(tracker.update(['我们说话请给我'], 'zh')).toBe('zh');
+    tracker.override('ja');
+    expect(tracker.getCurrent()).toBe('ja');
+    tracker.reset();
+    expect(tracker.getCurrent()).toBeNull();
   });
 });

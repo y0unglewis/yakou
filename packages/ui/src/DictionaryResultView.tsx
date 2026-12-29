@@ -51,6 +51,17 @@ export function DictionaryResultView({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [localSavedIds, setLocalSavedIds] = useState<Set<string>>(() => new Set());
   const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [expandedSenses, setExpandedSenses] = useState<Set<string>>(() => new Set());
+  const [expandedKanji, setExpandedKanji] = useState<Set<string>>(() => new Set());
+
+  const toggleSet = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, id: string) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   if (response.status === 'error') {
     return (
@@ -190,15 +201,30 @@ export function DictionaryResultView({
         </div>
       ) : (
         response.candidates.map((cand) => {
+          const id = cand.entry.id;
           const isSaved =
-            localSavedIds.has(cand.entry.id) ||
+            localSavedIds.has(id) ||
             (savedKeys?.has(makeCandidateKey(cand.entry.headword, cand.entry.reading)) ?? false);
-          const isSaving = savingId === cand.entry.id;
+          const isSaving = savingId === id;
+
+          const hasAnyVi = cand.entry.senses.some((s) => s.meaningsVi.length > 0);
+          const sinoSummary = cand.kanjiDetails
+            .map((k) => k.sinoVi[0])
+            .filter(Boolean)
+            .join(' ');
+
+          const showAllSenses = !compact || expandedSenses.has(id);
+          const visibleSenses = showAllSenses
+            ? cand.entry.senses.slice(0, 6)
+            : cand.entry.senses.slice(0, 1);
+          const hiddenSenseCount = Math.max(0, Math.min(6, cand.entry.senses.length) - visibleSenses.length);
+
+          const showKanjiGrid = !compact || expandedKanji.has(id);
 
           return (
-            <article className="yk-entry-card" key={cand.entry.id} data-testid="dict-entry-card">
+            <article className="yk-entry-card" key={id} data-testid="dict-entry-card">
               <div className="yk-entry-header">
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div
                     className={
                       compact
@@ -210,10 +236,15 @@ export function DictionaryResultView({
                   </div>
                   <div className="yk-reading-line">
                     <span className="yk-jp">{cand.entry.reading}</span>
+                    {showSinoVi && sinoSummary ? (
+                      <span className="yk-badge" style={{ color: 'var(--yk-accent)' }}>
+                        {t.sinoViLabel}: {sinoSummary}
+                      </span>
+                    ) : null}
                     {cand.entry.jlptLevel ? (
                       <span className="yk-badge yk-badge-jlpt">{cand.entry.jlptLevel}</span>
                     ) : null}
-                    {cand.entry.pos.slice(0, 3).map((pos) => (
+                    {cand.entry.pos.slice(0, compact ? 2 : 3).map((pos) => (
                       <span className="yk-badge yk-badge-pos" key={pos}>
                         {pos}
                       </span>
@@ -243,14 +274,21 @@ export function DictionaryResultView({
                 </div>
               ) : null}
 
-              {cand.entry.senses.slice(0, compact ? 2 : 5).map((sense) => (
+              {/* Single entry-level missing-Vietnamese notice (never repeated per sense) */}
+              {!hasAnyVi ? (
+                <div className="yk-meaning-missing" data-testid="vi-unavailable-once">
+                  {t.viUnavailable}
+                </div>
+              ) : null}
+
+              {visibleSenses.map((sense) => (
                 <div className="yk-sense-block" key={sense.senseNumber}>
-                  <div className="yk-meaning-label">
-                    {t.viMeaningLabel}
-                    {cand.entry.senses.length > 1 ? ` · #${sense.senseNumber}` : ''}
-                  </div>
                   {sense.meaningsVi.length > 0 ? (
                     <>
+                      <div className="yk-meaning-label">
+                        {t.viMeaningLabel}
+                        {cand.entry.senses.length > 1 ? ` · #${sense.senseNumber}` : ''}
+                      </div>
                       <div className="yk-meaning-vi">{sense.meaningsVi.join(', ')}</div>
                       <div className="yk-provenance" data-testid="vi-status-note">
                         {sense.viStatus === 'human-reviewed'
@@ -263,14 +301,15 @@ export function DictionaryResultView({
                         {sense.viLicense ? ` · ${sense.viLicense}` : ''}
                       </div>
                     </>
-                  ) : (
-                    <div className="yk-meaning-missing">{t.viUnavailable}</div>
-                  )}
+                  ) : null}
 
                   {showEnglish && sense.meaningsEn.length > 0 ? (
                     <>
-                      <div className="yk-meaning-label" style={{ marginTop: 3 }}>
+                      <div className="yk-meaning-label" style={{ marginTop: sense.meaningsVi.length > 0 ? 3 : 0 }}>
                         {t.enMeaningLabel}
+                        {cand.entry.senses.length > 1 && sense.meaningsVi.length === 0
+                          ? ` · #${sense.senseNumber}`
+                          : ''}
                       </div>
                       <div className="yk-meaning-en">{sense.meaningsEn.join('; ')}</div>
                     </>
@@ -292,41 +331,72 @@ export function DictionaryResultView({
                 </div>
               ))}
 
+              {compact && (hiddenSenseCount > 0 || expandedSenses.has(id)) && cand.entry.senses.length > 1 ? (
+                <button
+                  type="button"
+                  className="yk-btn yk-btn-sm"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => toggleSet(setExpandedSenses, id)}
+                  data-testid="toggle-more-senses-btn"
+                >
+                  {expandedSenses.has(id)
+                    ? 'Thu gọn nghĩa phụ'
+                    : `Xem thêm ${hiddenSenseCount} nghĩa`}
+                </button>
+              ) : null}
+
               {showSinoVi && cand.kanjiDetails.length > 0 ? (
                 <div>
-                  <div className="yk-meaning-label" style={{ marginBottom: 4 }}>
-                    {t.kanjiBreakdown}
-                  </div>
-                  <div className="yk-kanji-grid">
-                    {cand.kanjiDetails.map((kanji) => (
-                      <div className="yk-kanji-tile" key={kanji.character}>
-                        <div className="yk-kanji-char yk-jp-serif">{kanji.character}</div>
-                        <div className="yk-kanji-hanviet" data-testid="kanji-sinovi">
-                          {kanji.sinoVi.length > 0 ? kanji.sinoVi.join(' · ') : '—'}
+                  {compact ? (
+                    <button
+                      type="button"
+                      className="yk-btn yk-btn-sm"
+                      onClick={() => toggleSet(setExpandedKanji, id)}
+                      data-testid="toggle-kanji-details-btn"
+                      style={{ marginBottom: showKanjiGrid ? 6 : 0 }}
+                    >
+                      {showKanjiGrid
+                        ? `Ẩn chi tiết Kanji (${cand.kanjiDetails.length})`
+                        : `Chi tiết Kanji (${cand.kanjiDetails.length})`}
+                    </button>
+                  ) : (
+                    <div className="yk-meaning-label" style={{ marginBottom: 4 }}>
+                      {t.kanjiBreakdown}
+                    </div>
+                  )}
+
+                  {showKanjiGrid ? (
+                    <div className="yk-kanji-grid">
+                      {cand.kanjiDetails.map((kanji) => (
+                        <div className="yk-kanji-tile" key={kanji.character}>
+                          <div className="yk-kanji-char yk-jp-serif">{kanji.character}</div>
+                          <div className="yk-kanji-hanviet" data-testid="kanji-sinovi">
+                            {kanji.sinoVi.length > 0 ? kanji.sinoVi.join(' · ') : '—'}
+                          </div>
+                          {kanji.variants && kanji.variants.length > 0 ? (
+                            <div className="yk-kanji-meta yk-jp">
+                              {t.kanjiVariantLabel}: {kanji.variants.slice(0, 3).join(', ')}
+                            </div>
+                          ) : null}
+                          {kanji.onReadings.length > 0 ? (
+                            <div className="yk-kanji-meta yk-jp">
+                              ON: {kanji.onReadings.slice(0, 2).join(', ')}
+                            </div>
+                          ) : null}
+                          {kanji.kunReadings.length > 0 ? (
+                            <div className="yk-kanji-meta yk-jp">
+                              KUN: {kanji.kunReadings.slice(0, 2).join(', ')}
+                            </div>
+                          ) : null}
+                          {kanji.meaningsEn.length > 0 ? (
+                            <div className="yk-kanji-meta">
+                              {kanji.meaningsEn.slice(0, 2).join(', ')}
+                            </div>
+                          ) : null}
                         </div>
-                        {kanji.variants && kanji.variants.length > 0 ? (
-                          <div className="yk-kanji-meta yk-jp">
-                            {t.kanjiVariantLabel}: {kanji.variants.slice(0, 3).join(', ')}
-                          </div>
-                        ) : null}
-                        {kanji.onReadings.length > 0 ? (
-                          <div className="yk-kanji-meta yk-jp">
-                            ON: {kanji.onReadings.slice(0, 2).join(', ')}
-                          </div>
-                        ) : null}
-                        {kanji.kunReadings.length > 0 ? (
-                          <div className="yk-kanji-meta yk-jp">
-                            KUN: {kanji.kunReadings.slice(0, 2).join(', ')}
-                          </div>
-                        ) : null}
-                        {kanji.meaningsEn.length > 0 ? (
-                          <div className="yk-kanji-meta">
-                            {kanji.meaningsEn.slice(0, 2).join(', ')}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </article>

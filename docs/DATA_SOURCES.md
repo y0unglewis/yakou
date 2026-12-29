@@ -38,3 +38,12 @@
 - `open-anki-jlpt` (upstream data rights pending) and all JVD PR #4 `*.held.tsv` held rows are **excluded**.
 - Yakou source code remains `UNLICENSED`; third-party datasets stay isolated in `data/compiled/` and `public/dictionary/` with attributions in [data/ATTRIBUTION.md](../data/ATTRIBUTION.md).
 - Pending owner/legal review: repository code license for `y0unglewis/japanese-vocabulary-database`, CC BY-SA 4.0 dataset packaging alongside proprietary Yakou code, and human linguistic QA of AI-reviewed/AI-generated Vietnamese glosses.
+
+## 4. Phase 5.1 Live Audit (`y0unglewis/japanese-vocabulary-database`)
+
+Checked live via GitHub API on 2026-12-29:
+
+- Repository visibility: public; `licenseInfo: null` (code license still pending owner approval).
+- Open PRs: only Draft PR #4 (`feat/phase-4-n3-enrichment`, updated 2026-12-27), already audited and ingested as `2,250` `ai-generated` N3 draft entries (excluding all `*.held.tsv` and textbook/Irodori files).
+- Merged baseline PRs (`#1`, `#2`, `#3`, `#5`, `#6`) contain the `50` prototype AI-reviewed N3 seed senses (`49` unique JMdict entries).
+- No new N5, N4, or N2 Vietnamese definition datasets are published yet; Yakou therefore keeps those `28,305` entries explicitly marked `unavailable` and never fabricates verified Vietnamese definitions.

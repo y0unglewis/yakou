@@ -12,8 +12,10 @@ import {
 } from '@yakou/shared-types';
 import {
   containsJapanese,
+  detectTextLanguage,
   extractSurroundingSentence,
   normalizeJapaneseText,
+  type LanguageDetectionResult,
 } from '@yakou/japanese-engine';
 import { ChromeBuiltInProvider, TranslationError } from '@yakou/translation-engine';
 import { DictionaryResultView, makeCandidateKey } from '@yakou/ui';
@@ -195,6 +197,8 @@ interface OverlayProps {
   contextSentence?: string;
   sourceUrl?: string;
   sourceTitle?: string;
+  langInfo?: LanguageDetectionResult;
+  onOverrideJapanese?: () => void;
   onClose: () => void;
   onSave: (input: CreateVocabularyInput) => Promise<void>;
   onSelectToken: (surface: string) => void;
@@ -497,6 +501,31 @@ function OverlayPopover(props: OverlayProps) {
           </div>
         ) : null}
 
+        {props.langInfo && (props.langInfo.language === 'zh-Hans' || props.langInfo.language === 'zh-Hant') ? (
+          <div className="yk-notice" data-testid="overlay-lang-notice" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div>
+              Phát hiện có thể là tiếng Trung (
+              <strong>{props.langInfo.language === 'zh-Hans' ? 'Giản thể' : 'Phồn thể'}</strong>
+              ), không phải tiếng Nhật.
+            </div>
+            {props.onOverrideJapanese ? (
+              <button
+                type="button"
+                className="yk-btn yk-btn-sm"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={props.onOverrideJapanese}
+                data-testid="overlay-force-ja-btn"
+              >
+                Tra như tiếng Nhật
+              </button>
+            ) : null}
+          </div>
+        ) : props.langInfo?.language === 'ambiguous-han' ? (
+          <div className="yk-provenance" data-testid="overlay-ambiguous-han-hint">
+            Chữ Hán dùng chung (Nhật/Trung) — đang tra theo từ điển tiếng Nhật.
+          </div>
+        ) : null}
+
         {/* Explicit user-initiated AI actions (never auto-run on hover/selection!) */}
         <div className="yk-overlay-actions">
           <button
@@ -508,15 +537,17 @@ function OverlayPopover(props: OverlayProps) {
           >
             {translating ? '...' : t.translateAction}
           </button>
-          <button
-            type="button"
-            className="yk-btn yk-btn-sm"
-            disabled={explaining}
-            onClick={() => void runTranslationOp('explain')}
-            data-testid="overlay-explain-btn"
-          >
-            {explaining ? '...' : t.explainAction}
-          </button>
+          {props.settings.translation.mode !== 'built-in' ? (
+            <button
+              type="button"
+              className="yk-btn yk-btn-sm"
+              disabled={explaining}
+              onClick={() => void runTranslationOp('explain')}
+              data-testid="overlay-explain-btn"
+            >
+              {explaining ? '...' : t.explainAction}
+            </button>
+          ) : null}
           <button
             type="button"
             className="yk-btn yk-btn-sm"
@@ -701,6 +732,8 @@ export default defineContentScript({
       loading: boolean;
       response: LookupResponse | null;
       errorText: string | null;
+      langInfo?: LanguageDetectionResult;
+      forceJapanese?: boolean;
     }) {
       const root = ensureMounted();
       root.render(
@@ -722,10 +755,18 @@ export default defineContentScript({
               : undefined
           }
           sourceTitle={document.title || undefined}
+          langInfo={state.forceJapanese ? undefined : state.langInfo}
+          onOverrideJapanese={
+            state.langInfo && (state.langInfo.language === 'zh-Hans' || state.langInfo.language === 'zh-Hant')
+              ? () => {
+                  void performLookup(currentSelection, currentSentence, true);
+                }
+              : undefined
+          }
           onClose={unmount}
           onSave={handleSaveVocab}
           onSelectToken={(surface) => {
-            void performLookup(surface, currentSentence);
+            void performLookup(surface, currentSentence, true);
           }}
         />,
       );
@@ -746,11 +787,24 @@ export default defineContentScript({
       render({ loading: false, response: currentResponse, errorText: null });
     }
 
-    async function performLookup(text: string, sentence: string | undefined) {
+    async function performLookup(
+      text: string,
+      sentence: string | undefined,
+      forceJapanese = false,
+    ) {
       const myReq = ++requestCounter;
       currentSelection = text;
       currentSentence = sentence;
-      render({ loading: true, response: null, errorText: null });
+      const langInfo = detectTextLanguage(text);
+      if (
+        !forceJapanese &&
+        (langInfo.language === 'zh-Hans' || langInfo.language === 'zh-Hant')
+      ) {
+        currentResponse = null;
+        render({ loading: false, response: null, errorText: null, langInfo });
+        return;
+      }
+      render({ loading: true, response: null, errorText: null, langInfo, forceJapanese });
 
       try {
         const settingsRes = await sendRuntimeMessage<YakouSettings>({ type: 'GET_SETTINGS' });
@@ -769,7 +823,7 @@ export default defineContentScript({
 
       if (myReq !== requestCounter) return;
       if (!res.ok) {
-        render({ loading: false, response: null, errorText: res.error });
+        render({ loading: false, response: null, errorText: res.error, langInfo, forceJapanese });
         return;
       }
 
@@ -791,7 +845,7 @@ export default defineContentScript({
 
       if (myReq !== requestCounter) return;
       currentSavedKeys = nextSaved;
-      render({ loading: false, response: res.data, errorText: null });
+      render({ loading: false, response: res.data, errorText: null, langInfo, forceJapanese });
     }
 
     function handleSelectionTrigger() {

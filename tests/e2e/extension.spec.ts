@@ -209,6 +209,7 @@ test('Yakou MV3 Overlay (authorized localhost test copy): Shadow DOM lookup, Sin
     await expect(overlayPopover).toContainText('諦める');
     await expect(overlayPopover).toContainText('từ bỏ');
     await expect(overlayPopover).toContainText('đế');
+    await overlayPopover.locator('[data-testid="toggle-kanji-details-btn"]').first().click();
     await expect(overlayPopover).toContainText('ON: テイ, タイ');
 
     // 3. Save 諦める from overlay and verify persistence in options page
