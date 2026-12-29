@@ -1,30 +1,28 @@
 # Project Status
 
-Updated: 2026-12-29 (branch `feat/foundation-dictionary`, Phase 3)
+Updated: 2026-12-29 (branch `feat/foundation-dictionary`, Phase 4)
 
-## Completed (Phase 0 - Phase 3)
+## Completed (Phase 0 - Phase 4)
 
-- **Monorepo & portability:** `scripts/run-workspaces.mjs` builds & typechecks all 9 targets (7 packages + 2 apps) across Windows and Linux.
-- **Dictionary v2 packaging & performance:** `128` gzipped vocab shards + `16` gzipped kanji shards + `131,072`-byte Bloom filter (`7.92 MB`, warm p95 `32.874 ms`, `2,299` VI entries, `11,186 / 13,108` Sino-Vi kanji).
-- **Phase 2 & 2.1 Hybrid Translation Engine:** Chrome Built-in Translator executed directly in document contexts (zero `offscreen` permission; real Chrome Stable `159.0.0.0` `32/32` verified for `ja->en` & `ja->vi`), Gemini BYOK (session-only, `TRUSTED_CONTEXTS`, explicit model selection, `thoughtsTokenCount` tracking), strict sender validation, concurrent quota mutex, privacy-aware cache, content-script attack E2E tests.
-- **Phase 3 Learning Engine, FSRS & Anki Integration:**
-  - `@yakou/srs-engine` built on `ts-fsrs` v5.4.2 (MIT license): 7 independent card types (`kanji-to-meaning`, `kana-to-meaning`, `vi-to-ja`, `en-to-ja`, `ja-to-kana`, `sentence-cloze`, `listening-recognition`), eligibility guards, cloze masking, typed answer check, subdeck queue with daily limits, timezone/4 AM rollover day keys, 14-day analytics.
-  - Dexie schema `v4` migration preserving existing `vocabulary`, `settings`, `authorizedOrigins`, `translationCache`, and `translationUsage`, adding `decks`, `srsNotes`, `srsCards`, `reviewLogs`, and `studySessions`.
-  - Transactional review submission (with `reviewEventId` idempotency) and Undo last review.
-  - Editing vocabulary syncs linked SRS notes without resetting FSRS scheduling or review history.
-  - Yakou Learn workspace in Yakou Studio: deck overview, create/manage/delete decks, study session with typing check, local Speech Synthesis TTS (`ja-JP`), keyboard shortcuts (`Space`/`Enter`/`1-4`/`Z`), distraction-free mode, session summary, and 14-day history chart.
-  - Extension Options Transfer tab adds Anki-compatible 13-field TSV export alongside JSON v1 export (zero secrets).
-  - Native APKG export deferred with documented rationale (`genanki-js` is AGPL-3.0-or-later; `anki-apkg-export` targets legacy Anki 2.0 schema and cannot be verified against Anki Desktop here).
+- **Monorepo & portability:** `scripts/run-workspaces.mjs` builds & typechecks all 10 targets (8 packages + 2 apps).
+- **Dictionary v2 packaging & performance:** `128` gzipped vocab shards + `16` gzipped kanji shards + `131,072`-byte Bloom filter (`7.92 MB`, warm p95 `32.874 ms`, `2,299` VI entries, `11,186 / 13,108` Sino-Vi kanji), plus lightweight `lookupTokenSpan()` for interactive reading.
+- **Phase 2 & 2.1 Hybrid Translation Engine:** Chrome Built-in Translator executed directly in document contexts (zero `offscreen` permission; real Chrome Stable `159.0.0.0` `32/32` verified for `ja->en` & `ja->vi`), Gemini BYOK (session-only, `TRUSTED_CONTEXTS`, explicit model selection), strict sender validation, concurrent quota mutex, privacy-aware cache.
+- **Phase 3 Learning Engine, FSRS & Anki Integration:** `@yakou/srs-engine` (`ts-fsrs` v5.4.2, MIT), Dexie v4, 7 independent card types, Yakou Learn workspace, Undo review, `Again` waiting-queue due-time safeguard, 13-field Anki TSV/CSV export/import & Yakou template (APKG deferred).
+- **Phase 4 Reading Studio & Immersion:**
+  - `@yakou/reader-engine`: paste/TXT/EPUB (DRM-free, ZIP-bomb/path-traversal/script/external-resource hardened), `yakou-reader-transfer` v1 JSON bundle, incremental chapter tokenization with bounded caches, adaptive furigana, approximate vocabulary coverage, in-document search.
+  - Dexie `v5` schema preserving all v1-v4 tables and adding `readerDocuments`, `readerChapters`, `readerBookmarks`, `readerWordOverrides`, and `readerSessions`.
+  - Extension overlay adds explicit **"Gui sang Reader"** export for intentionally selected Japanese text only.
+  - `ReaderWorkspace` supports 5 reading modes, horizontal & vertical (`vertical-rl`) tategaki, Midnight/Ivory/Sepia themes, TOC/search/bookmarks/resume, manual Known/Unknown overrides (isolated from FSRS), multi-sentence mining without duplicating notes, active reading timer, and tablet portrait/landscape responsive layouts.
+  - Lazy-loaded workspaces (`TranslateWorkspace`, `LearnWorkspace`, `ReaderWorkspace`) + Rollup `manualChunks` (`vendor-react`, `vendor-dexie`, `vendor-zod`, `vendor-fsrs`, `vendor-epub`).
 
 ## Planned (Not Implemented)
 
-- Phase 4-5: Yakou Reader (TXT/EPUB), Yakou Manga (OCR).
+- Phase 5: Yakou Manga (OCR).
 - Phase 6: Evaluated permissive-licensed APKG export, optional AnkiConnect.
 - Chrome Web Store publishing and public deployment.
 
 ## Remaining Gaps & Pending Decisions
 
 - **Real Gemini API validation:** Requires user-owned `YAKOU_TEST_GEMINI_API_KEY` + explicit `YAKOU_TEST_GEMINI_MODEL`.
-- **Native APKG verification:** Not implemented in Phase 3; TSV/CSV + Yakou HTML/CSS card template provided instead.
-- **N5/N4/N2/N1 Vietnamese coverage & human QA:** `0` entries are `human-reviewed`; bulk Vietnamese drafts are N3 (`1,928`).
-- **Licensing review:** Pending owner license decision for `y0unglewis/japanese-vocabulary-database` code and CC BY-SA 4.0 data packaging review.
+- **Native APKG verification:** Deferred (AGPL vs legacy Anki 2.0 schema).
+- **Human QA for Vietnamese dictionary drafts & licensing review:** Pending.

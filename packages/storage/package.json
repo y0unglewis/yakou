@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@yakou/japanese-engine": "workspace:*",
+    "@yakou/reader-engine": "workspace:*",
     "@yakou/shared-types": "workspace:*",
     "@yakou/srs-engine": "workspace:*",
     "@yakou/translation-engine": "workspace:*",

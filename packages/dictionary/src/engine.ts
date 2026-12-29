@@ -422,6 +422,90 @@ export class ShardedDictionaryEngine {
     }));
   }
 
+  /**
+   * Lightweight span lookup for interactive chapter tokenization.
+   * Reuses the Bloom filter, deinflector, and hydrated vocab shard LRU WITHOUT loading Kanji shards.
+   */
+  async lookupTokenSpan(span: string): Promise<{
+    found: boolean;
+    entryId?: string;
+    baseForm?: string;
+    reading?: string;
+    pos?: string[];
+    jlptLevel?: string;
+    hasVi?: boolean;
+  } | null> {
+    const normalized = normalizeJapaneseText(span);
+    const normKey = normalizeLookupKey(normalized);
+    if (!normKey) return null;
+
+    const manifest = await this.init();
+    const deinflected = deinflect(normKey);
+    const uniqueStems = [...new Set(deinflected.map((d) => normalizeLookupKey(d.term)).filter(Boolean))];
+    const survivingStems = uniqueStems.filter((stem) => this.mightContainKey(stem));
+    if (survivingStems.length === 0) return null;
+
+    const stemsByShard = new Map<number, string[]>();
+    for (const stem of survivingStems) {
+      const idx = getVocabShardIndex(stem, manifest.shardCount);
+      const list = stemsByShard.get(idx) ?? [];
+      list.push(stem);
+      stemsByShard.set(idx, list);
+    }
+
+    const entriesByTerm = new Map<string, DictionaryEntry[]>();
+    await Promise.all(
+      [...stemsByShard.entries()].map(async ([shardIdx, stems]) => {
+        const shard = await this.getVocabShard(shardIdx);
+        for (const stem of stems) {
+          const ids = shard.keys[stem];
+          if (!ids || ids.length === 0) continue;
+          const entries: DictionaryEntry[] = [];
+          for (const id of ids) {
+            const entry = shard.entries[id];
+            if (entry) entries.push(entry);
+          }
+          if (entries.length > 0) entriesByTerm.set(stem, entries);
+        }
+      }),
+    );
+
+    let best: { entry: DictionaryEntry; score: number; isDeinflected: boolean } | null = null;
+    for (const d of deinflected) {
+      const stem = normalizeLookupKey(d.term);
+      const entries = entriesByTerm.get(stem);
+      if (!entries) continue;
+      const isDeinflected = d.reasons.length > 0;
+      for (const entry of entries) {
+        if (isDeinflected && !isPosCompatible(entry.pos, d.rules)) continue;
+        let score = isDeinflected
+          ? Math.max(55, 92 - d.reasons.length * 6)
+          : entry.headword === normalized || entry.altHeadwords.includes(normalized)
+            ? 120
+            : normalizeLookupKey(entry.reading) === stem
+              ? 100
+              : 110;
+        if (entry.isCommon) score += 6;
+        if (entry.senses.some((s) => s.meaningsVi.length > 0)) score += 5;
+        if (!best || score > best.score) {
+          best = { entry, score, isDeinflected };
+        }
+      }
+    }
+
+    if (!best) return null;
+    if (normalized.length === 1 && best.isDeinflected) return null;
+    return {
+      found: true,
+      entryId: best.entry.id,
+      baseForm: best.entry.headword,
+      reading: best.entry.reading,
+      pos: best.entry.pos,
+      ...(best.entry.jlptLevel ? { jlptLevel: best.entry.jlptLevel } : {}),
+      hasVi: best.entry.senses.some((s) => s.meaningsVi.length > 0),
+    };
+  }
+
   async lookup(rawQuery: string, options?: { limit?: number }): Promise<LookupResponse> {
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const elapsed = () =>

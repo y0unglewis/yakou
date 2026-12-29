@@ -251,6 +251,9 @@ importers:
       '@yakou/japanese-engine':
         specifier: workspace:*
         version: link:../../packages/japanese-engine
+      '@yakou/reader-engine':
+        specifier: workspace:*
+        version: link:../../packages/reader-engine
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -294,6 +297,9 @@ importers:
       '@yakou/dictionary':
         specifier: workspace:*
         version: link:../../packages/dictionary
+      '@yakou/reader-engine':
+        specifier: workspace:*
+        version: link:../../packages/reader-engine
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -344,6 +350,27 @@ importers:
         specifier: workspace:*
         version: link:../shared-types
 
+  packages/reader-engine:
+    dependencies:
+      '@yakou/dictionary':
+        specifier: workspace:*
+        version: link:../dictionary
+      '@yakou/japanese-engine':
+        specifier: workspace:*
+        version: link:../japanese-engine
+      '@yakou/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      fast-xml-parser:
+        specifier: ^5.0.8
+        version: 5.12.2
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.4
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+
   packages/shared-types:
     dependencies:
       zod:
@@ -370,6 +397,9 @@ importers:
       '@yakou/japanese-engine':
         specifier: workspace:*
         version: link:../japanese-engine
+      '@yakou/reader-engine':
+        specifier: workspace:*
+        version: link:../reader-engine
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../shared-types

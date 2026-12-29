@@ -6,5 +6,27 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
+            return 'vendor-react';
+          }
+          if (id.includes('node_modules/dexie')) {
+            return 'vendor-dexie';
+          }
+          if (id.includes('node_modules/zod')) {
+            return 'vendor-zod';
+          }
+          if (id.includes('node_modules/ts-fsrs')) {
+            return 'vendor-fsrs';
+          }
+          if (id.includes('node_modules/fflate') || id.includes('node_modules/fast-xml-parser')) {
+            return 'vendor-epub';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

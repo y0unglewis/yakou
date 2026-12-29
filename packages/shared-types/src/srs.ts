@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   JlptLevelSchema,
+  MinedSentenceSchema,
   ViMeaningStatusSchema,
   VocabularySourceContextSchema,
 } from './vocabulary.js';
@@ -115,6 +116,7 @@ export const SrsNoteSchema = z.object({
   grammarNotes: z.string().max(4000).optional(),
   notes: z.string().max(2000).optional(),
   source: VocabularySourceContextSchema.optional(),
+  additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   createdAt: z.string().min(1).max(64),
   updatedAt: z.string().min(1).max(64),

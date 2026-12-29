@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import { ShardedDictionaryEngine } from '@yakou/dictionary';
 import {
   ANKI_FIELD_NAMES,
@@ -45,10 +56,18 @@ import {
   updateVocabulary,
 } from '@yakou/storage';
 import { DictionaryResultView, VocabularyManagerView, makeCandidateKey } from '@yakou/ui';
-import { TranslateWorkspace } from './TranslateWorkspace.js';
-import { LearnWorkspace } from './LearnWorkspace.js';
 
-type StudioTab = 'dictionary' | 'translate' | 'learn' | 'lexicon' | 'transfer' | 'settings';
+const TranslateWorkspace = lazy(() =>
+  import('./TranslateWorkspace.js').then((m) => ({ default: m.TranslateWorkspace })),
+);
+const LearnWorkspace = lazy(() =>
+  import('./LearnWorkspace.js').then((m) => ({ default: m.LearnWorkspace })),
+);
+const ReaderWorkspace = lazy(() =>
+  import('./ReaderWorkspace.js').then((m) => ({ default: m.ReaderWorkspace })),
+);
+
+type StudioTab = 'dictionary' | 'translate' | 'reader' | 'learn' | 'lexicon' | 'transfer' | 'settings';
 
 const SAMPLE_QUERIES = ['諦める', '食べませんでした', '相変わらず', '美しくなかった', '夜行'];
 
@@ -383,6 +402,14 @@ export function StudioApp() {
           </button>
           <button
             type="button"
+            className={tab === 'reader' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
+            onClick={() => setTab('reader')}
+            data-testid="nav-reader"
+          >
+            <span>{t.navReader}</span>
+          </button>
+          <button
+            type="button"
             className={tab === 'learn' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
             onClick={() => setTab('learn')}
             data-testid="nav-learn"
@@ -528,39 +555,66 @@ export function StudioApp() {
           </section>
         ) : null}
 
-        {tab === 'translate' ? (
-          <TranslateWorkspace
-            locale={settings.locale}
-            showFurigana={settings.showFurigana}
-            showSinoVi={settings.showSinoVi}
-            showEnglish={settings.showEnglish}
-            savedKeys={savedKeys}
-            onLookup={(val) => dictRef.current.lookup(val, { limit: 6 })}
-            onSave={handleSaveCandidate}
-          />
-        ) : null}
+        <Suspense fallback={<div className="yk-empty-state">Đang tải không gian làm việc...</div>}>
+          {tab === 'translate' ? (
+            <TranslateWorkspace
+              locale={settings.locale}
+              showFurigana={settings.showFurigana}
+              showSinoVi={settings.showSinoVi}
+              showEnglish={settings.showEnglish}
+              savedKeys={savedKeys}
+              onLookup={(val) => dictRef.current.lookup(val, { limit: 6 })}
+              onSave={handleSaveCandidate}
+            />
+          ) : null}
 
-        {tab === 'learn' ? (
-          <LearnWorkspace
-            db={dbRef.current}
-            locale={settings.locale}
-            decks={decks}
-            notes={srsNotes}
-            cards={srsCards}
-            reviewLogs={reviewLogs}
-            focusMode={focusMode}
-            onToggleFocusMode={setFocusMode}
-            onRefresh={refreshLexicon}
-            onNotice={(msg) => {
-              setErrorMsg(null);
-              setNotice(msg);
-            }}
-            onError={(msg) => {
-              setNotice(null);
-              setErrorMsg(msg);
-            }}
-          />
-        ) : null}
+          {tab === 'reader' ? (
+            <ReaderWorkspace
+              db={dbRef.current}
+              dictEngine={dictRef.current}
+              locale={settings.locale}
+              vocabulary={items}
+              srsNotes={srsNotes}
+              srsCards={srsCards}
+              decks={decks}
+              selectedDeckId={selectedDeckId}
+              onSelectDeckId={setSelectedDeckId}
+              focusMode={focusMode}
+              onToggleFocusMode={setFocusMode}
+              onRefreshAll={refreshLexicon}
+              onNotice={(msg) => {
+                setErrorMsg(null);
+                setNotice(msg);
+              }}
+              onError={(msg) => {
+                setNotice(null);
+                setErrorMsg(msg);
+              }}
+            />
+          ) : null}
+
+          {tab === 'learn' ? (
+            <LearnWorkspace
+              db={dbRef.current}
+              locale={settings.locale}
+              decks={decks}
+              notes={srsNotes}
+              cards={srsCards}
+              reviewLogs={reviewLogs}
+              focusMode={focusMode}
+              onToggleFocusMode={setFocusMode}
+              onRefresh={refreshLexicon}
+              onNotice={(msg) => {
+                setErrorMsg(null);
+                setNotice(msg);
+              }}
+              onError={(msg) => {
+                setNotice(null);
+                setErrorMsg(msg);
+              }}
+            />
+          ) : null}
+        </Suspense>
 
         {tab === 'lexicon' ? (
           <section>
@@ -932,11 +986,18 @@ export function StudioApp() {
                   <div className="yk-provenance">Ôn tập lặp lại ngắt quãng với thuật toán FSRS cục bộ &amp; xuất TSV/CSV Anki.</div>
                 </div>
                 <div className="yk-entry-card">
-                  <strong>Yakou Reader &amp; Manga</strong>
-                  <span className="yk-badge" style={{ width: 'fit-content' }}>
-                    Phase 4–5 · Dự kiến
+                  <strong>Yakou Reader</strong>
+                  <span className="yk-badge yk-badge-saved" style={{ width: 'fit-content' }}>
+                    Phase 4 · Hoàn tất
                   </span>
-                  <div className="yk-provenance">Đọc TXT/EPUB và nhận diện chữ Nhật (OCR) trên manga.</div>
+                  <div className="yk-provenance">Đọc văn bản, TXT &amp; EPUB (không DRM), Furigana thích ứng, Tategaki &amp; khai thác câu.</div>
+                </div>
+                <div className="yk-entry-card">
+                  <strong>Yakou Manga (OCR)</strong>
+                  <span className="yk-badge" style={{ width: 'fit-content' }}>
+                    Phase 5 · Dự kiến
+                  </span>
+                  <div className="yk-provenance">Nhận diện chữ Nhật (OCR) trên ảnh và manga.</div>
                 </div>
               </div>
             </div>

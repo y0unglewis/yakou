@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@yakou/dictionary": "workspace:*",
+    "@yakou/reader-engine": "workspace:*",
     "@yakou/shared-types": "workspace:*",
     "@yakou/srs-engine": "workspace:*",
     "@yakou/storage": "workspace:*",

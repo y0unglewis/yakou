@@ -140,6 +140,7 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
 
   // Study session state
   const [studyQueue, setStudyQueue] = useState<SrsCard[]>([]);
+  const [waitingCards, setWaitingCards] = useState<SrsCard[]>([]);
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [sessionRatings, setSessionRatings] = useState<Record<SrsRating, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 });
   const [revealed, setRevealed] = useState(false);
@@ -196,6 +197,7 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
       });
       setActiveDeckId(deckId);
       setStudyQueue(snap.queue);
+      setWaitingCards([]);
       setSessionReviewed(0);
       setSessionRatings({ 1: 0, 2: 0, 3: 0, 4: 0 });
       setRevealed(false);
@@ -306,16 +308,23 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
         setSessionRatings((prev) => ({ ...prev, [rating]: prev[rating] + 1 }));
         setUndoCount((n) => n + 1);
 
-        // If card was rated Again and due within 20 minutes, re-queue it near the back for same-session recall
+        // Never allow reviewing an Again/learning card BEFORE its scheduled due time!
         const dueMs = Date.parse(res.card.scheduling.due);
-        const isShortIntraDay = rating === 1 && dueMs - Date.now() <= 20 * 60 * 1000;
-        setStudyQueue((prev) => {
-          const rest = prev.slice(1);
-          if (isShortIntraDay) {
-            return [...rest.slice(0, 2), res.card, ...rest.slice(2)];
+        const nowMs = Date.now();
+        const isShortIntraDay = rating === 1 && dueMs - nowMs <= 20 * 60 * 1000;
+        if (isShortIntraDay) {
+          if (dueMs <= nowMs) {
+            setStudyQueue((prev) => {
+              const rest = prev.slice(1);
+              return [...rest.slice(0, 2), res.card, ...rest.slice(2)];
+            });
+          } else {
+            setStudyQueue((prev) => prev.slice(1));
+            setWaitingCards((prev) => [...prev.filter((c) => c.id !== res.card.id), res.card]);
           }
-          return rest;
-        });
+        } else {
+          setStudyQueue((prev) => prev.slice(1));
+        }
 
         setRevealed(false);
         setTypedInput('');
@@ -339,6 +348,7 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
       return;
     }
     const restored = res.restoredCard;
+    setWaitingCards((prev) => prev.filter((c) => c.id !== restored.id));
     setStudyQueue((prev) => [restored, ...prev.filter((c) => c.id !== restored.id)]);
     setSessionReviewed((n) => Math.max(0, n - 1));
     if (res.undoneLog) {
@@ -367,6 +377,21 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
       if (!res.ok) setAudioMsg(res.reason ?? 'TTS không khả dụng.');
     }
   }, [view, revealed, currentCard?.id, currentCard?.cardType, currentNote, currentDeck?.template.autoPlayAudioOnListening]);
+
+  // Promote waiting intra-day Again cards back to the queue ONLY once their scheduled due time has elapsed.
+  useEffect(() => {
+    if (view !== 'study' || waitingCards.length === 0) return;
+    const timer = setInterval(() => {
+      const nowMs = Date.now();
+      const ready = waitingCards.filter((c) => Date.parse(c.scheduling.due) <= nowMs);
+      if (ready.length > 0) {
+        const readyIds = new Set(ready.map((c) => c.id));
+        setWaitingCards((prev) => prev.filter((c) => !readyIds.has(c.id)));
+        setStudyQueue((prev) => [...prev, ...ready]);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [view, waitingCards]);
 
   // Keyboard shortcuts during study session
   useEffect(() => {
@@ -695,6 +720,11 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
               </button>
               <strong>{activeDeck ? getDeckDisplayPath(activeDeck, decks) : ''}</strong>
               <span className="yk-badge">Còn {studyQueue.length}</span>
+              {waitingCards.length > 0 ? (
+                <span className="yk-badge" data-testid="study-waiting-badge">
+                  Chờ đến giờ: {waitingCards.length}
+                </span>
+              ) : null}
               <span className="yk-badge">Đã ôn {sessionReviewed}</span>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -724,6 +754,15 @@ export function LearnWorkspace(props: LearnWorkspaceProps) {
               <div style={{ fontSize: 14, color: 'var(--yk-text-muted)' }}>
                 Đã đánh giá <strong>{sessionReviewed}</strong> thẻ trong phiên này.
               </div>
+              {waitingCards.length > 0 ? (
+                <div className="yk-notice" style={{ fontSize: 12.5 }}>
+                  Có <strong>{waitingCards.length}</strong> thẻ (Quên) đang chờ đến đúng thời điểm ôn tiếp theo (
+                  {new Date(
+                    Math.min(...waitingCards.map((c) => Date.parse(c.scheduling.due))),
+                  ).toLocaleTimeString()}
+                  ). Yakou không cho ôn sớm hơn lịch FSRS.
+                </div>
+              ) : null}
               <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span className="yk-badge">{t.againLabel}: {sessionRatings[1]}</span>
                 <span className="yk-badge">{t.hardLabel}: {sessionRatings[2]}</span>

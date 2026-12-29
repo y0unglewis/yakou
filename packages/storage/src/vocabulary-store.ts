@@ -128,6 +128,9 @@ export async function updateVocabulary(
         ? { tags: [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))] }
         : {}),
       ...(patch.jlptLevel !== undefined ? { jlptLevel: patch.jlptLevel ?? undefined } : {}),
+      ...(patch.additionalSentences !== undefined
+        ? { additionalSentences: patch.additionalSentences }
+        : {}),
       updatedAt: nowIso,
     };
 
@@ -149,6 +152,7 @@ export async function updateVocabulary(
         notes: updated.notes,
         tags: updated.tags,
         jlptLevel: updated.jlptLevel,
+        additionalSentences: updated.additionalSentences,
         updatedAt: nowIso,
       });
     }

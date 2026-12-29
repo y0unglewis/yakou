@@ -1,6 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   AuthorizedOrigin,
+  ReaderBookmark,
+  ReaderChapter,
+  ReaderDocument,
+  ReaderPreferences,
+  ReaderSessionLog,
+  ReaderWordOverride,
   SrsCard,
   SrsDeck,
   SrsNote,
@@ -12,8 +18,8 @@ import type {
 import type { DailyUsageRecord, TranslationCacheEntry } from '@yakou/translation-engine';
 
 export interface SettingsRow {
-  key: 'app';
-  value: YakouSettings;
+  key: 'app' | 'reader_prefs';
+  value: YakouSettings | ReaderPreferences;
   updatedAt: string;
 }
 
@@ -28,6 +34,11 @@ export class YakouDatabase extends Dexie {
   srsCards!: EntityTable<SrsCard, 'id'>;
   reviewLogs!: EntityTable<SrsReviewLog, 'id'>;
   studySessions!: EntityTable<SrsStudySession, 'id'>;
+  readerDocuments!: EntityTable<ReaderDocument, 'id'>;
+  readerChapters!: EntityTable<ReaderChapter, 'id'>;
+  readerBookmarks!: EntityTable<ReaderBookmark, 'id'>;
+  readerWordOverrides!: EntityTable<ReaderWordOverride, 'dedupeKey'>;
+  readerSessions!: EntityTable<ReaderSessionLog, 'id'>;
 
   constructor(name = 'yakou_local_db') {
     super(name);
@@ -93,6 +104,25 @@ export class YakouDatabase extends Dexie {
       srsCards: 'id, noteId, deckId, cardType, [noteId+cardType], createdAt',
       reviewLogs: 'id, &reviewEventId, cardId, noteId, deckId, dayKey, reviewedAt',
       studySessions: 'id, deckId, dayKey, startedAt',
+    });
+
+    // Schema v5: adds local-first Reading Studio documents, chapters, bookmarks, word overrides & reading sessions
+    this.version(5).stores({
+      vocabulary: 'id, &dedupeKey, headword, reading, jlptLevel, *tags, createdAt, updatedAt',
+      settings: 'key',
+      authorizedOrigins: 'origin, enabledAt',
+      translationCache: 'key, providerId, createdAt, expiresAt',
+      translationUsage: 'dateKey',
+      decks: 'id, parentId, name, createdAt',
+      srsNotes: 'id, &dedupeKey, vocabularyId, deckId, jlptLevel, *tags, createdAt, updatedAt',
+      srsCards: 'id, noteId, deckId, cardType, [noteId+cardType], createdAt',
+      reviewLogs: 'id, &reviewEventId, cardId, noteId, deckId, dayKey, reviewedAt',
+      studySessions: 'id, deckId, dayKey, startedAt',
+      readerDocuments: 'id, format, title, lastOpenedAt, createdAt',
+      readerChapters: 'id, documentId, [documentId+index]',
+      readerBookmarks: 'id, documentId, [documentId+chapterIndex], createdAt',
+      readerWordOverrides: 'dedupeKey, status, updatedAt',
+      readerSessions: 'id, documentId, dayKey, startedAt',
     });
   }
 }

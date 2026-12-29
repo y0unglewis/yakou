@@ -25,9 +25,28 @@ export const VocabularySourceContextSchema = z.object({
   url: SafeHttpUrlSchema.optional(),
   title: z.string().max(300).optional(),
   capturedAt: z.string().datetime({ offset: true }).or(z.string().min(1).max(64)),
+  documentId: z.string().max(128).optional(),
+  chapterIndex: z.number().int().min(0).max(10_000).optional(),
+  chapterTitle: z.string().max(300).optional(),
+  paragraphIndex: z.number().int().min(0).max(100_000).optional(),
 });
 
 export type VocabularySourceContext = z.infer<typeof VocabularySourceContextSchema>;
+
+export const MinedSentenceSchema = z.object({
+  sentence: z.string().min(1).max(1000),
+  translationVi: z.string().max(2000).optional(),
+  translationEn: z.string().max(2000).optional(),
+  translationProvider: z.string().max(64).optional(),
+  documentId: z.string().max(128).optional(),
+  documentTitle: z.string().max(300).optional(),
+  chapterIndex: z.number().int().min(0).max(10_000).optional(),
+  chapterTitle: z.string().max(300).optional(),
+  paragraphIndex: z.number().int().min(0).max(100_000).optional(),
+  capturedAt: z.string().min(1).max(64),
+});
+
+export type MinedSentence = z.infer<typeof MinedSentenceSchema>;
 
 export const VocabularyItemSchema = z.object({
   id: z.string().min(1).max(128),
@@ -49,6 +68,7 @@ export const VocabularyItemSchema = z.object({
   notes: z.string().max(2000).optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   source: VocabularySourceContextSchema.optional(),
+  additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
   createdAt: z.string().min(1).max(64),
   updatedAt: z.string().min(1).max(64),
 });
@@ -73,6 +93,7 @@ export const CreateVocabularyInputSchema = z.object({
   notes: z.string().max(2000).optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   source: VocabularySourceContextSchema.optional(),
+  additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
 });
 
 export type CreateVocabularyInput = z.infer<typeof CreateVocabularyInputSchema>;
@@ -89,6 +110,7 @@ export const UpdateVocabularyInputSchema = z.object({
   notes: z.string().max(2000).optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).optional(),
   jlptLevel: JlptLevelSchema.nullable().optional(),
+  additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
 });
 
 export type UpdateVocabularyInput = z.infer<typeof UpdateVocabularyInputSchema>;

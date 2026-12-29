@@ -396,6 +396,33 @@ function OverlayPopover(props: OverlayProps) {
     setStatusNote(t.copiedNotice);
   };
 
+  const handleSendSelectionToReader = () => {
+    const textToSend = (props.contextSentence || props.selectedText || '').trim();
+    if (!textToSend) return;
+    const safeUrl =
+      props.sourceUrl && (props.sourceUrl.startsWith('http://') || props.sourceUrl.startsWith('https://'))
+        ? props.sourceUrl
+        : undefined;
+    const payload = {
+      format: 'yakou-reader-transfer' as const,
+      schemaVersion: 1 as const,
+      exportedAt: new Date().toISOString(),
+      sourceApp: 'yakou-extension' as const,
+      title: (props.sourceTitle || textToSend.slice(0, 32)).slice(0, 300),
+      text: textToSend.slice(0, 50_000),
+      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
+      ...(props.sourceTitle ? { sourceTitle: props.sourceTitle.slice(0, 300) } : {}),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yakou-reader-selection-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusNote('Đã xuất tệp chuyển sang Yakou Reader (không kèm khóa hay cài đặt).');
+  };
+
   const handleSaveSentenceAndTranslation = async () => {
     if (!translationRes) return;
     const topCand = props.response?.candidates[0];
@@ -489,6 +516,14 @@ function OverlayPopover(props: OverlayProps) {
             data-testid="overlay-explain-btn"
           >
             {explaining ? '...' : t.explainAction}
+          </button>
+          <button
+            type="button"
+            className="yk-btn yk-btn-sm"
+            onClick={handleSendSelectionToReader}
+            data-testid="overlay-send-reader-btn"
+          >
+            {t.sendToReader}
           </button>
           {activeReqId ? (
             <button

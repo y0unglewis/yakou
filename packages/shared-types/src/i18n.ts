@@ -94,6 +94,15 @@ export interface YakouMessages {
   focusModeLabel: string;
   exportTsv: string;
   exportCsv: string;
+  navReader: string;
+  readerNatural: string;
+  readerAssisted: string;
+  readerBilingual: string;
+  readerChallenge: string;
+  readerMining: string;
+  sendToReader: string;
+  markKnown: string;
+  markUnknown: string;
 }
 
 const VI_MESSAGES: YakouMessages = {
@@ -192,6 +201,15 @@ const VI_MESSAGES: YakouMessages = {
   focusModeLabel: 'Tập trung',
   exportTsv: 'Xuất TSV (Anki)',
   exportCsv: 'Xuất CSV (Anki)',
+  navReader: 'Đọc hiểu',
+  readerNatural: 'Đọc tự nhiên',
+  readerAssisted: 'Đọc hỗ trợ',
+  readerBilingual: 'Song ngữ',
+  readerChallenge: 'Thử thách',
+  readerMining: 'Khai thác từ',
+  sendToReader: 'Gửi sang Reader',
+  markKnown: 'Đánh dấu đã biết',
+  markUnknown: 'Đánh dấu chưa biết',
 };
 
 const EN_MESSAGES: YakouMessages = {
@@ -290,6 +308,15 @@ const EN_MESSAGES: YakouMessages = {
   focusModeLabel: 'Focus mode',
   exportTsv: 'Export TSV (Anki)',
   exportCsv: 'Export CSV (Anki)',
+  navReader: 'Reader',
+  readerNatural: 'Natural Reading',
+  readerAssisted: 'Assisted Reading',
+  readerBilingual: 'Bilingual Reading',
+  readerChallenge: 'Challenge Reading',
+  readerMining: 'Vocabulary Mining',
+  sendToReader: 'Send to Reader',
+  markKnown: 'Mark known',
+  markUnknown: 'Mark unknown',
 };
 
 const JA_MESSAGES: YakouMessages = {
@@ -388,6 +415,15 @@ const JA_MESSAGES: YakouMessages = {
   focusModeLabel: '集中モード',
   exportTsv: 'TSV出力 (Anki)',
   exportCsv: 'CSV出力 (Anki)',
+  navReader: '読書',
+  readerNatural: '自然読書',
+  readerAssisted: '補助読書',
+  readerBilingual: '対訳',
+  readerChallenge: 'チャレンジ',
+  readerMining: '語彙マイニング',
+  sendToReader: 'Readerへ送る',
+  markKnown: '既知にする',
+  markUnknown: '未知にする',
 };
 
 export const MESSAGES: Record<Locale, YakouMessages> = {

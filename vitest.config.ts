@@ -14,6 +14,7 @@ export default defineConfig({
         'packages/translation-engine/src/index.ts',
       ),
       '@yakou/srs-engine': path.resolve(__dirname, 'packages/srs-engine/src/index.ts'),
+      '@yakou/reader-engine': path.resolve(__dirname, 'packages/reader-engine/src/index.ts'),
       '@yakou/storage': path.resolve(__dirname, 'packages/storage/src/index.ts'),
       '@yakou/ui': path.resolve(__dirname, 'packages/ui/src/index.ts'),
       dexie: path.resolve(__dirname, 'packages/storage/node_modules/dexie/dist/dexie.mjs'),
