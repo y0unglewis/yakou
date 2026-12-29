@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "description": "32 original Japanese evaluation examples across 8 categories for Yakou Phase 2 translation benchmarking.",
+  "license": "Project-original test set (Yakou)",
+  "examples": [
+    { "id": "dc-1", "category": "daily_conversation", "jlptApprox": "N5", "ja": "駅の近くで昼ごはんを食べませんか。", "referenceVi": "Bạn có muốn ăn trưa gần nhà ga không?", "referenceEn": "Would you like to have lunch near the station?" },
+    { "id": "dc-2", "category": "daily_conversation", "jlptApprox": "N4", "ja": "雨になりそうだから、傘を持って行ったほうがいいよ。", "referenceVi": "Trời sắp mưa rồi, bạn nên mang theo ô nhé.", "referenceEn": "It looks like it's going to rain, so you should take an umbrella." },
+    { "id": "dc-3", "category": "daily_conversation", "jlptApprox": "N3", "ja": "急な用事ができてしまって、今日は行けなくなりました。", "referenceVi": "Tôi có việc đột xuất nên hôm nay không thể đi được nữa.", "referenceEn": "Something urgent came up, so I can't make it today." },
+    { "id": "dc-4", "category": "daily_conversation", "jlptApprox": "N3", "ja": "この道、夕方になるとすごく混むんですよね。", "referenceVi": "Con đường này đến chiều tối là đông lắm đấy.", "referenceEn": "This road gets really crowded in the evening, doesn't it?" },
+
+    { "id": "jlpt-1", "category": "jlpt_n5_n1", "jlptApprox": "N5", "ja": "毎朝七時に起きて、コーヒーを飲みます。", "referenceVi": "Mỗi sáng tôi dậy lúc 7 giờ và uống cà phê.", "referenceEn": "I wake up at seven every morning and drink coffee." },
+    { "id": "jlpt-2", "category": "jlpt_n5_n1", "jlptApprox": "N4", "ja": "日本語が少しずつ話せるようになってきました。", "referenceVi": "Tôi dần dần bắt đầu nói được tiếng Nhật.", "referenceEn": "I have gradually become able to speak Japanese." },
+    { "id": "jlpt-3", "category": "jlpt_n5_n1", "jlptApprox": "N2", "ja": "経験の有無にかかわらず、意欲のある方を募集しています。", "referenceVi": "Chúng tôi tuyển người có nhiệt huyết bất kể có kinh nghiệm hay không.", "referenceEn": "We are recruiting motivated applicants regardless of whether they have experience." },
+    { "id": "jlpt-4", "category": "jlpt_n5_n1", "jlptApprox": "N1", "ja": "多少の困難があったところで、諦めるつもりはない。", "referenceVi": "Dù có gặp chút khó khăn đi nữa, tôi cũng không định từ bỏ.", "referenceEn": "Even if there are some difficulties, I have no intention of giving up." },
+
+    { "id": "news-1", "category": "news", "jlptApprox": "N2", "ja": "気象庁は明日、広い範囲で大雨になる恐れがあると発表した。", "referenceVi": "Cơ quan Khí tượng thông báo ngày mai có nguy cơ mưa lớn trên diện rộng.", "referenceEn": "The Meteorological Agency announced a risk of heavy rain over a wide area tomorrow." },
+    { "id": "news-2", "category": "news", "jlptApprox": "N2", "ja": "市は来年度から新しい防災アプリを導入する予定だ。", "referenceVi": "Thành phố dự kiến triển khai ứng dụng phòng chống thiên tai mới từ năm tài chính tới.", "referenceEn": "The city plans to introduce a new disaster-prevention app starting next fiscal year." },
+    { "id": "news-3", "category": "news", "jlptApprox": "N1", "ja": "半導体不足の影響を受け、出荷時期が大幅に遅れている。", "referenceVi": "Do ảnh hưởng từ tình trạng thiếu chất bán dẫn, thời điểm giao hàng bị chậm đáng kể.", "referenceEn": "Affected by the semiconductor shortage, shipping schedules have been significantly delayed." },
+    { "id": "news-4", "category": "news", "jlptApprox": "N3", "ja": "地元の商店街では、週末に観光客向けのイベントが開かれた。", "referenceVi": "Tại khu phố mua sắm địa phương, một sự kiện dành cho du khách đã được tổ chức vào cuối tuần.", "referenceEn": "An event for tourists was held over the weekend at the local shopping street." },
+
+    { "id": "fic-1", "category": "fiction_dialogue", "jlptApprox": "N3", "ja": "「本当にもう帰るのか？まだ夜行列車まで時間があるぞ。」", "referenceVi": "“Cậu thật sự về ngay bây giờ à? Vẫn còn thời gian đến chuyến tàu đêm mà.”", "referenceEn": "\"Are you really heading back already? There's still time before the night train.\"" },
+    { "id": "fic-2", "category": "fiction_dialogue", "jlptApprox": "N2", "ja": "「忘れたわけじゃない。ただ、言葉にできなかっただけだ。」", "referenceVi": "“Tôi không hề quên. Chỉ là không thể nói thành lời mà thôi.”", "referenceEn": "\"It's not that I forgot. I just couldn't put it into words.\"" },
+    { "id": "fic-3", "category": "fiction_dialogue", "jlptApprox": "N3", "ja": "窓の外では、月明かりが静かに通りを照らしていた。", "referenceVi": "Ngoài cửa sổ, ánh trăng lặng lẽ chiếu rọi con phố.", "referenceEn": "Outside the window, moonlight quietly illuminated the street." },
+    { "id": "fic-4", "category": "fiction_dialogue", "jlptApprox": "N2", "ja": "「そんな無茶な約束、誰が守れるっていうんだ。」", "referenceVi": "“Lời hứa vô lý thế này thì ai mà giữ nổi chứ.”", "referenceEn": "\"Who on earth could keep such an unreasonable promise?\"" },
+
+    { "id": "omit-1", "category": "omitted_subject", "jlptApprox": "N4", "ja": "もう食べましたか。", "referenceVi": "Bạn đã ăn chưa?", "referenceEn": "Have you eaten yet?" },
+    { "id": "omit-2", "category": "omitted_subject", "jlptApprox": "N3", "ja": "明日までに確認して、連絡します。", "referenceVi": "Tôi sẽ kiểm tra trước ngày mai rồi liên lạc lại.", "referenceEn": "I will check it by tomorrow and get in touch." },
+    { "id": "omit-3", "category": "omitted_subject", "jlptApprox": "N3", "ja": "預かっておいたので、安心してください。", "referenceVi": "Tôi đã giữ hộ rồi nên bạn cứ yên tâm nhé.", "referenceEn": "I held onto it for you, so please don't worry." },
+    { "id": "omit-4", "category": "omitted_subject", "jlptApprox": "N2", "ja": "言われたとおりにしたのに、うまくいかなかった。", "referenceVi": "Dù đã làm đúng như lời dặn nhưng vẫn không suôn sẻ.", "referenceEn": "Even though I did as I was told, it didn't go well." },
+
+    { "id": "amb-1", "category": "ambiguous_vocab", "jlptApprox": "N4", "ja": "橋の端で箸を落としてしまった。", "referenceVi": "Tôi lỡ làm rơi đôi đũa ở mép cây cầu.", "referenceEn": "I accidentally dropped my chopsticks at the edge of the bridge." },
+    { "id": "amb-2", "category": "ambiguous_vocab", "jlptApprox": "N3", "ja": "昨日の会議で、案を一度白紙に戻すことに決まった。", "referenceVi": "Trong cuộc họp hôm qua, mọi người quyết định tạm gác phương án để xem xét lại từ đầu.", "referenceEn": "At yesterday's meeting, it was decided to go back to the drawing board on the proposal." },
+    { "id": "amb-3", "category": "ambiguous_vocab", "jlptApprox": "N3", "ja": "彼は本当に気が長いので、何度待たせても怒らない。", "referenceVi": "Anh ấy thực sự rất kiên nhẫn, bắt đợi mấy lần cũng không giận.", "referenceEn": "He is genuinely patient, so he never gets angry no matter how many times you keep him waiting." },
+    { "id": "amb-4", "category": "ambiguous_vocab", "jlptApprox": "N3", "ja": "窓から冷たい風が通って、部屋がすっと涼しくなった。", "referenceVi": "Gió mát lùa qua cửa sổ khiến căn phòng dịu mát hẳn.", "referenceEn": "A cool breeze passed through the window, and the room suddenly became cool." },
+
+    { "id": "inf-1", "category": "informal", "jlptApprox": "N3", "ja": "ごめん、寝坊しちゃってマジで遅れる！", "referenceVi": "Xin lỗi, mình ngủ quên mất nên chắc chắn sẽ trễ!", "referenceEn": "Sorry, I overslept and I'm seriously going to be late!" },
+    { "id": "inf-2", "category": "informal", "jlptApprox": "N3", "ja": "それ、ちょっと高すぎない？", "referenceVi": "Cái đó không phải hơi đắt quá sao?", "referenceEn": "Isn't that a little too expensive?" },
+    { "id": "inf-3", "category": "informal", "jlptApprox": "N3", "ja": "早く終わらせて、帰ろうぜ。", "referenceVi": "Làm xong nhanh rồi về thôi nào.", "referenceEn": "Let's finish this quickly and head home." },
+    { "id": "inf-4", "category": "informal", "jlptApprox": "N2", "ja": "まあ、なんとかなるっしょ。", "referenceVi": "Thôi kệ, kiểu gì rồi cũng ổn thôi mà.", "referenceEn": "Well, things will probably work out somehow." },
+
+    { "id": "hon-1", "category": "honorific", "jlptApprox": "N3", "ja": "お忙しいところ恐れ入りますが、ご確認いただけますでしょうか。", "referenceVi": "Xin lỗi làm phiền giữa lúc anh/chị đang bận, nhưng mong anh/chị có thể kiểm tra giúp ạ.", "referenceEn": "I apologize for troubling you while you're busy, but could you please confirm this?" },
+    { "id": "hon-2", "category": "honorific", "jlptApprox": "N2", "ja": "先生はすでにお帰りになりました。", "referenceVi": "Thầy/cô đã ra về rồi ạ.", "referenceEn": "The teacher has already gone home." },
+    { "id": "hon-3", "category": "honorific", "jlptApprox": "N2", "ja": "資料につきましては、明日メールでお送りいたします。", "referenceVi": "Về phần tài liệu, tôi xin phép gửi qua email vào ngày mai ạ.", "referenceEn": "Regarding the materials, I will send them by email tomorrow." },
+    { "id": "hon-4", "category": "honorific", "jlptApprox": "N1", "ja": "お目にかかれて大変光栄に存じます。", "referenceVi": "Tôi vô cùng vinh hạnh khi được diện kiến ngài ạ.", "referenceEn": "It is a great honor to meet you." }
+  ]
+}
