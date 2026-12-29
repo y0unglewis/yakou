@@ -1,0 +1,493 @@
+{
+  "generatedAt": "2026-12-29T11:07:14.337Z",
+  "pagesPerViewport": 20,
+  "desktop": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "pagesProcessed": 20,
+    "coldPage1DetectMs": 793,
+    "coldPage1OcrMs": 1616.7,
+    "warmMeanDetectMs": 392.1,
+    "warmMeanOcrMs": 1037.4,
+    "peakJsHeapUsedMB": 6.16,
+    "retainedAfterGcMB": {
+      "page1": 5.45,
+      "page10": 5.96,
+      "page20": 6.16,
+      "deltaPage1To20MB": 0.71
+    },
+    "maxLiveCanvasElements": 0,
+    "overflowPages": 0,
+    "samples": [
+      {
+        "page": 1,
+        "detectMs": 793,
+        "ocrMs": 1616.7,
+        "jsHeapUsedMB": 5.45,
+        "jsHeapTotalMB": 6.14,
+        "nodes": 471,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 2,
+        "detectMs": 343.5,
+        "ocrMs": 1082.2,
+        "jsHeapUsedMB": 5.66,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 3,
+        "detectMs": 412.3,
+        "ocrMs": 736.3,
+        "jsHeapUsedMB": 5.73,
+        "jsHeapTotalMB": 6.14,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 4,
+        "detectMs": 317,
+        "ocrMs": 723.6,
+        "jsHeapUsedMB": 5.78,
+        "jsHeapTotalMB": 6.39,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 5,
+        "detectMs": 311.5,
+        "ocrMs": 914.7,
+        "jsHeapUsedMB": 5.83,
+        "jsHeapTotalMB": 6.39,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 6,
+        "detectMs": 376.7,
+        "ocrMs": 1036.6,
+        "jsHeapUsedMB": 5.84,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 7,
+        "detectMs": 427.7,
+        "ocrMs": 1062.2,
+        "jsHeapUsedMB": 5.85,
+        "jsHeapTotalMB": 6.39,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 8,
+        "detectMs": 406.6,
+        "ocrMs": 967.1,
+        "jsHeapUsedMB": 5.86,
+        "jsHeapTotalMB": 6.39,
+        "nodes": 476,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 9,
+        "detectMs": 607,
+        "ocrMs": 1666.6,
+        "jsHeapUsedMB": 5.91,
+        "jsHeapTotalMB": 6.39,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 10,
+        "detectMs": 515.3,
+        "ocrMs": 1789.7,
+        "jsHeapUsedMB": 5.96,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 11,
+        "detectMs": 444.9,
+        "ocrMs": 1442.1,
+        "jsHeapUsedMB": 6.02,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 12,
+        "detectMs": 505.4,
+        "ocrMs": 1384.1,
+        "jsHeapUsedMB": 6.02,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 13,
+        "detectMs": 311.5,
+        "ocrMs": 1917.7,
+        "jsHeapUsedMB": 6.04,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 14,
+        "detectMs": 527.9,
+        "ocrMs": 1274,
+        "jsHeapUsedMB": 6.05,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 15,
+        "detectMs": 455.9,
+        "ocrMs": 216.3,
+        "jsHeapUsedMB": 6.07,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 507,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 16,
+        "detectMs": 378,
+        "ocrMs": 315.7,
+        "jsHeapUsedMB": 6.08,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 17,
+        "detectMs": 360.8,
+        "ocrMs": 909,
+        "jsHeapUsedMB": 6.1,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 504,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 18,
+        "detectMs": 290.1,
+        "ocrMs": 1184.9,
+        "jsHeapUsedMB": 6.09,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 19,
+        "detectMs": 313.9,
+        "ocrMs": 684.3,
+        "jsHeapUsedMB": 6.12,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 20,
+        "detectMs": 144,
+        "ocrMs": 403.7,
+        "jsHeapUsedMB": 6.16,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      }
+    ]
+  },
+  "tablet": {
+    "viewport": {
+      "width": 768,
+      "height": 1024
+    },
+    "pagesProcessed": 20,
+    "coldPage1DetectMs": 161.2,
+    "coldPage1OcrMs": 482.4,
+    "warmMeanDetectMs": 120.3,
+    "warmMeanOcrMs": 346.7,
+    "peakJsHeapUsedMB": 6.21,
+    "retainedAfterGcMB": {
+      "page1": 5.52,
+      "page10": 6.06,
+      "page20": 6.21,
+      "deltaPage1To20MB": 0.69
+    },
+    "maxLiveCanvasElements": 0,
+    "overflowPages": 0,
+    "samples": [
+      {
+        "page": 1,
+        "detectMs": 161.2,
+        "ocrMs": 482.4,
+        "jsHeapUsedMB": 5.52,
+        "jsHeapTotalMB": 5.89,
+        "nodes": 471,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 2,
+        "detectMs": 144.7,
+        "ocrMs": 413.3,
+        "jsHeapUsedMB": 5.75,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 3,
+        "detectMs": 156,
+        "ocrMs": 295.8,
+        "jsHeapUsedMB": 5.82,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 4,
+        "detectMs": 105.8,
+        "ocrMs": 279.2,
+        "jsHeapUsedMB": 6.19,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 5,
+        "detectMs": 116.5,
+        "ocrMs": 326.8,
+        "jsHeapUsedMB": 5.92,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 6,
+        "detectMs": 119.4,
+        "ocrMs": 314.2,
+        "jsHeapUsedMB": 5.93,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 7,
+        "detectMs": 108.3,
+        "ocrMs": 313.1,
+        "jsHeapUsedMB": 5.94,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 8,
+        "detectMs": 125.3,
+        "ocrMs": 308,
+        "jsHeapUsedMB": 5.95,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 476,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 9,
+        "detectMs": 122.6,
+        "ocrMs": 346,
+        "jsHeapUsedMB": 6.01,
+        "jsHeapTotalMB": 6.64,
+        "nodes": 474,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 10,
+        "detectMs": 112.8,
+        "ocrMs": 346,
+        "jsHeapUsedMB": 6.06,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 11,
+        "detectMs": 137.2,
+        "ocrMs": 396.2,
+        "jsHeapUsedMB": 6.1,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 12,
+        "detectMs": 112.6,
+        "ocrMs": 446.7,
+        "jsHeapUsedMB": 6.15,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 13,
+        "detectMs": 136,
+        "ocrMs": 335.8,
+        "jsHeapUsedMB": 6.14,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 14,
+        "detectMs": 123.2,
+        "ocrMs": 439.7,
+        "jsHeapUsedMB": 6.16,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 15,
+        "detectMs": 118.4,
+        "ocrMs": 340.4,
+        "jsHeapUsedMB": 6.17,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 16,
+        "detectMs": 109.4,
+        "ocrMs": 346.9,
+        "jsHeapUsedMB": 6.19,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 17,
+        "detectMs": 105,
+        "ocrMs": 346.5,
+        "jsHeapUsedMB": 6.19,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 18,
+        "detectMs": 106.2,
+        "ocrMs": 344.5,
+        "jsHeapUsedMB": 6.21,
+        "jsHeapTotalMB": 7.14,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 19,
+        "detectMs": 104.1,
+        "ocrMs": 302.2,
+        "jsHeapUsedMB": 6.2,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 517,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      },
+      {
+        "page": 20,
+        "detectMs": 122.3,
+        "ocrMs": 345.7,
+        "jsHeapUsedMB": 6.21,
+        "jsHeapTotalMB": 6.89,
+        "nodes": 515,
+        "documents": 1,
+        "canvasCount": 0,
+        "overflow": false
+      }
+    ]
+  },
+  "notes": [
+    "Measured in real headless Chromium against built apps/web/dist with CDP HeapProfiler.collectGarbage after each page.",
+    "Node RSS from benchmark-manga-fullpage.mjs (which kept 6 RGBA pages + 2 workers in memory simultaneously) is NOT representative of runtime browser memory.",
+    "Tesseract.js WASM linear memory lives outside V8 JSHeapUsedSize; this tracks JS heap retention, DOM nodes, canvas counts, and latency drift."
+  ]
+}

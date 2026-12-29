@@ -1,4 +1,4 @@
-# OCR Architecture (Phase 5 – 5.3)
+# OCR Architecture (Phase 5 – 5.3.1)
 
 ## Overview
 
@@ -32,24 +32,26 @@ Yakou does **not** port Tamkun's Windows/Python application, Groq/OpenRouter int
 ## Local Automatic Text-Region Detection (`packages/ocr-engine/src/canvas-region-detector.ts`)
 
 - Pure Canvas RGBA integral-image polarity-aware connected-component detector (`CanvasRegionDetector`, zero OpenCV.js / ONNX bloat).
-- Supports white (dark-on-light) and dark (bright-on-dark) speech bubbles, vertical and horizontal Japanese text, region merging, deduplication, RTL reading order sorting, and adjustable sensitivity (`low` / `medium` / `high`).
-- Manual region creation, resizing, deletion, and reordering remain available as a permanent fallback.
+- Supports white (`dark-on-light`) and dark (`light-on-dark`) speech bubbles, vertical and horizontal Japanese text, region merging, deduplication, transitive Y-band + RTL column reading order sorting (`92.9%` pairwise accuracy), adjustable sensitivity (`low` / `medium` / `high`), and explicit truncation metadata (`CanvasDetectionReport`: `totalDetectedCount`, `returnedCount`, `maxRegions`, `truncated`, `omittedCount`) with a visible warning and **"Quét lại tối đa 48 vùng"** action.
+- Single-decode `ImageBitmap` processing (`createDecodedOcrBitmap` + `extractAndPreprocessRegionFromBitmap`) avoids repeated full-page decodes and automatically inverts dark bubbles on the `original` preset without disturbing white bubbles. All temporary canvases are shrunk via `releaseCanvas()` in `finally`.
+- Manual region creation, resizing, rotation (`renderRotatedPreviewBlob` + `rotateNormalizedRect`), deletion, and reordering remain available as a permanent fallback.
 
 ## Numbered Image Batching & Vision Correctness (`packages/ocr-engine/src/image-batcher.ts`)
 
 - Single region: sent directly (`isSingleDirect: true`) with no unnecessary grid border overhead.
-- Multiple regions: sorted in RTL vertical or LTR horizontal reading order, packed into bounded `≤ 768×768` JPEG sheets (`quality: 0.86`, max `8` regions/sheet) with `[1]`, `[2]` header badges and exact `localIndex ↔ regionId` mapping.
+- Multiple regions: sorted in transitive Y-band + RTL vertical or LTR horizontal reading order, packed into bounded `≤ 768×768` JPEG sheets (`quality: 0.86`, max `8` regions/sheet) with `[1]`, `[2]` header badges and exact `localIndex ↔ regionId` mapping.
 - **Zero truncation & cross-sheet uniqueness:** `validateVisionRequestSheets()` rejects duplicate `sheetIndex` and cross-sheet duplicate `regionId` values before sending.
 - **Incomplete response handling:** `verifySheetRegionMapping()` rejects unknown/hallucinated and duplicate `regionId` values, preserves valid items from incomplete responses, and explicitly reports `missingRegionIds`.
-- **Quota/429 early stop:** `executeBatchedVisionOcr()` halts scheduling additional sheets immediately on HTTP 429 or exhausted quota, separating `completedSheetIndices`, `incompleteSheetIndices`, `failedSheetIndices`, and `unsentSheetIndices`.
+- **Missing-only selective retry & invalidation:** `computePendingRetryRegionIds()` rebuilds retry sheets strictly from missing/failed/unsent region IDs (never resending succeeded or `userEdited` regions). `buildVisionRetryFingerprint()` invalidates outdated retry state whenever source image, rotation, operation, region crop, orientation, or selection changes.
+- **Quota/429 early stop & in-flight accounting:** `executeBatchedVisionOcr()` halts scheduling queued sheets immediately on HTTP 429 or exhausted quota, separating `logicalBatchCount`, `apiRequestCount`, `inFlightAtRateLimitCount`, and `queuedSkippedCount`, while preserving valid responses from already in-flight requests.
 - **Deterministic reading order:** results are sorted back to global submission reading order regardless of concurrent completion order.
 - **Approximate token estimates:** `estimateVisionSheetInputTokens()` uses a `768×768` tile heuristic (`~258` tokens/tile + prompt overhead), explicitly labeled approximate — prefer provider-reported `usageMetadata` when live tests are run.
-- **No full-screenshot fallback:** retries resend only failed/incomplete/unsent sheets.
+- **No full-screenshot fallback:** retries resend only missing/failed/unsent regions.
 
-## Interactive Overlays (Phase 5.3)
+## Interactive Overlays (Phase 5.3 & 5.3.1)
 
-- **Yakou Manga Studio (`apps/web/src/MangaWorkspace.tsx`):** Computes non-overlapping bubble-adjacent cards via `computeAdjacentOverlayPlacements()`, with `Immersion`, `Bilingual`, and `Translation` modes, hide/show all, per-region reveal original, clickable Japanese text → local dictionary lookup, and `panel-fallback` when crowded.
-- **Extension On-Page Overlay (`apps/extension/entrypoints/yakou-manga-overlay.content.tsx`):** On-demand Shadow DOM overlay (`registration: 'runtime'`, `matches: []`) pushed strictly from trusted extension pages via `PUSH_MANGA_OVERLAY_TO_TAB` with `expectedOrigin` verification; cleans up automatically on `pagehide`, `popstate`, `hashchange`, or Escape.
+- **Yakou Manga Studio (`apps/web/src/MangaWorkspace.tsx`):** Computes non-overlapping bubble-adjacent cards via `computeAdjacentOverlayPlacements()`, with `Immersion`, `Bilingual`, and `Translation` modes, hide/show all, per-region reveal original, clickable Japanese text → local dictionary lookup, real rotated preview rendering (`renderRotatedPreviewBlob` + `rotateNormalizedRect`), and accessible `panel-fallback` section when crowded.
+- **Extension On-Page Overlay (`apps/extension/entrypoints/yakou-manga-overlay.content.tsx`):** On-demand Shadow DOM overlay (`registration: 'runtime'`, `matches: []`) pushed strictly from trusted extension pages via `PUSH_MANGA_OVERLAY_TO_TAB` with exact `expectedOrigin`, `expectedUrl`, per-load `expectedDocumentId`, and `captureGeometry` verification. Tracks live anchor `<img>`/`<canvas>` bounding rects (`WeakRef` map in isolated world) or document-scroll coordinates; hides on-image cards and shows accessible **Bảng kết quả** fallback + recapture notice when anchor mutates/disconnects or zoom/DPR/width drifts; auto-cleans on `pagehide`, `popstate`, `hashchange`, SPA `pushState` URL drift, or Escape.
 
 ## Separate Image Consent & Security (`packages/ocr-engine/src/gemini-vision-provider.ts`)
 

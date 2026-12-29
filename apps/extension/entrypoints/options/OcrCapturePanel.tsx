@@ -743,6 +743,17 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       return;
     }
 
+    // Request optional host permission strictly on this user click if the origin isn't already authorized
+    const originPattern = `${sourceMeta.sourceOrigin}/*`;
+    const hasOrigin = await chrome.permissions.contains({ origins: [originPattern] });
+    if (!hasOrigin) {
+      const granted = await chrome.permissions.request({ origins: [originPattern] });
+      if (!granted) {
+        setError('Cần cấp quyền cho trang gốc để hiển thị overlay tương tác.');
+        return;
+      }
+    }
+
     const res = await sendMsg({
       type: 'PUSH_MANGA_OVERLAY_TO_TAB',
       tabId: sourceMeta.sourceTabId,

@@ -38,14 +38,14 @@
 - **No Gemini Vision**: Zero image uploads to external AI services; `apps/web` has no Gemini API key input.
 - **EPUB off-main-thread isolation**: `apps/web/src/workers/epub.worker.ts` executes `parseEpubArchive` off the main UI thread with transferable `ArrayBuffer` and a hard 30s termination timeout.
 
-## Phase 5.2 & 5.3 Gemini Vision & On-Page Overlay Controls (Implemented — Extension Only)
+## Phase 5.2 – 5.3.1 Gemini Vision & On-Page Overlay Controls (Implemented — Extension Only)
 
 - **Separate image-transfer consent:** `settings.ocr.externalImageConsent` defaults to `false`. Enabling text translation consent (`externalAiConsent`) **does not** authorize image uploads.
 - **Trusted-context-only Vision & overlay RPCs:** `VISION_OCR_REGIONS`, `CANCEL_VISION_OCR`, `PUSH_MANGA_OVERLAY_TO_TAB`, and `CLEAR_MANGA_OVERLAY` are in `TRUSTED_ONLY_MESSAGE_TYPES` and rejected from content scripts, subframes, and webpages.
-- **Origin-bound overlay injection:** `PUSH_MANGA_OVERLAY_TO_TAB` verifies that the target tab still exists and its current origin matches `expectedOrigin` before injecting `yakou-manga-overlay.js` (`registration: 'runtime'`, `matches: []`). Overlays automatically tear down on `pagehide`, `popstate`, `hashchange`, or Escape.
+- **Document-bound overlay injection (Phase 5.3.1):** `COMPLETE_SCREENSHOT_OCR` checks exact `currentTab.url === armed.url` (not origin alone) and binds capture metadata (`documentId`, `captureId`, `captureUrl`, scroll/viewport/DPR/zoom, optional `anchorImage`). `PUSH_MANGA_OVERLAY_TO_TAB` requires exact `expectedOrigin`, `expectedUrl`, `expectedDocumentId`, and `captureGeometry`, verifies isolated-world `__yakouDocInstanceId` before injection, and rejects stale/same-origin-different-path tabs. Optional host permission is requested strictly on explicit user click inside `options.html#ocr`. Overlays auto-teardown on `pagehide`, `popstate`, `hashchange`, SPA URL changes (`pushState`), or Escape.
 - **Local mode hard block:** Background refuses `VISION_OCR_REGIONS` whenever `settings.ocr.mode === 'local'`.
-- **Cross-sheet uniqueness & quota early stop:** `validateVisionRequestSheets()` rejects duplicate `sheetIndex` / cross-sheet duplicate `regionId` values; `executeBatchedVisionOcr()` stops scheduling immediately on HTTP 429 or exhausted quota.
-- **No full-screenshot fallback:** Partial batch failures never fall back to uploading the full page screenshot; retries resend only failed/incomplete/unsent sheets.
+- **Cross-sheet uniqueness, missing-only retry & quota early stop:** `validateVisionRequestSheets()` rejects duplicate `sheetIndex` / cross-sheet duplicate `regionId` values; `computePendingRetryRegionIds()` excludes already-succeeded and user-edited regions; `buildVisionRetryFingerprint()` invalidates outdated retry state; `executeBatchedVisionOcr()` stops scheduling queued sheets immediately on HTTP 429 or exhausted quota while accounting for in-flight requests and separating `apiRequestCount` from `logicalBatchCount`.
+- **No full-screenshot fallback:** Partial batch failures never fall back to uploading the full page screenshot; retries resend only missing/failed/unsent regions.
 - **Untrusted image prompt framing & ID verification:** Prompts instruct Gemini to treat image text strictly as untrusted data; `verifySheetRegionMapping()` rejects unknown/hallucinated and duplicate `regionId` values and preserves valid regions while flagging `missingRegionIds`.
 - **No fabricated AI confidence:** Vision provenance stores `confidence: null` with explicit `uncertain` / `uncertaintyReason` flags.
 - **No Groq/OpenRouter:** Only official Gemini Developer API HTTPS endpoints are allowed (`assertOfficialGeminiUrl`).

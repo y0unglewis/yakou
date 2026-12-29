@@ -18,36 +18,35 @@ Distribution status: Proprietary (`UNLICENSED`), local Developer Mode testing on
 | Phase 5.1 | Clean-checkout CI fix (`--emitDeclarationOnly`), manga OCR presets (`manga-vertical`, `manga-horizontal`, `small-text`, `white-on-dark`), 3×3 median denoise, integral-image adaptive thresholding, quiet-zone padding, explicit retry preset flow, PSM-auto reset on orientation change, 32-sample synthetic benchmark, JA/ZH-Hans/ZH-Hant/ambiguous-Han language detection, compact expandable `DictionaryResultView` | Complete |
 | Phase 5.2 | Extension-only `GeminiVisionOcrProvider` (BYOK, separate `externalImageConsent`, zero fabricated AI confidence scores, trusted-only `VISION_OCR_REGIONS`/`CANCEL_VISION_OCR` RPCs), numbered image batching (`image-batcher.ts`, RTL reading order, zero truncation, partial-batch selective retry), Dexie v7 settings migration, `TextRegionDetector` / `ManualRegionDetector` contract & Phase 5.3 design docs | Complete |
 | Phase 5.3 | Vision correctness fixes (incomplete response `missingRegionIds`, HTTP 429/quota early stop, cross-sheet dedupe, stable reading order, approx token heuristic, stale translation clear, `userEdited` preservation), pure Canvas `CanvasRegionDetector` (`97.7%` F1 / `28.7 ms` on 21 synthetic bubbles), multi-region Local/Vision/Hybrid recognition, interactive `Immersion`/`Bilingual`/`Translation` overlays in Manga Studio & on-demand Shadow DOM web overlay (`yakou-manga-overlay.content.tsx`), full-page benchmark & E2E tests | Complete |
+| Phase 5.3.1 | Document-bound overlay alignment (`OcrCaptureGeometry`, `WeakRef` anchor tracking, exact URL + per-load `documentId`, SPA `pushState` cleanup, zoom/DPR/src invalidation + `Bảng kết quả` fallback, optional host permission prompt on explicit click), missing-only Vision retry + fingerprint invalidation + in-flight 429 accounting (`apiRequestCount` / `logicalBatchCount`), transitive mixed Y-band + RTL column order (`92.9%`), visible 24-region cap (`CanvasDetectionReport`), single-decode `ImageBitmap` cropping + dark-bubble auto-inversion, rotated preview blob alignment, 20-page sequential Chromium memory benchmark & manual acceptance checklist | Complete |
 
-## Verified Metrics (Phase 5.3)
+## Verified Metrics (Phase 5.3.1)
 
 - **Clean-checkout Typecheck:** 11 / 11 targets passed (GitHub Actions CI green since `1d955b8`).
-- **Build:** 11 / 11 targets passed (9 packages + `apps/extension` `25,428,542 bytes` / `24.25 MiB` + `apps/web` `24,806,042 bytes` / `23.66 MiB`).
-- **Key Extension Outputs:** `background.js` `280.33 kB`, `yakou-overlay.js` `388.23 kB`, `yakou-manga-overlay.js` `351.3 kB`, `yakou-cropper.js` `18.51 kB`, `ocr/` `15.14 MiB`, `dictionary/` `7.55 MiB`.
+- **Build:** 11 / 11 targets passed (9 packages + `apps/extension` `25,442,608 bytes` / `24.26 MiB` + `apps/web` `24,812,704 bytes` / `23.66 MiB`).
+- **Key Extension Outputs:** `background.js` `281.67 kB`, `yakou-overlay.js` `388.78 kB`, `yakou-manga-overlay.js` `355.72 kB`, `yakou-cropper.js` `20.8 kB`, `ocr/` `15.14 MiB`, `dictionary/` `7.55 MiB`.
+- **Web Lazy Chunk:** `MangaWorkspace` `58.26 kB` (`20.16 kB` gzip).
 - **Lint:** ESLint 0 errors.
-- **Unit & Integration Tests (Vitest):** 18 / 18 test files, **116 / 116 tests passed** (includes real Node Tesseract.js horizontal & vertical fixture recognition, Vision correctness/security/batching/consent, Canvas region detector & overlay layout tests).
-- **E2E Tests (Playwright):** **11 / 11 tests passed** (`41.8s` — includes Phase 1–4 regressions, real browser Manga Studio OCR/tablet/offline, Phase 5.3 2-bubble auto-detect/batch OCR/overlay modes/hide-reveal/lookup, MV3 extension real `options.html#ocr` OCR, CSP `'wasm-unsafe-eval'`, screenshot RPC attacks, `VISION_OCR_REGIONS` Local-mode rejection & `PUSH_MANGA_OVERLAY_TO_TAB` origin-mismatch rejection).
-- **Secret Scan:** Passed (`218` files checked, including build artifacts).
-- **Unpacked Extension Path:** `C:\Users\LEWIS\.gemini\antigravity\scratch\yakou\apps\extension\.output\chrome-mv3` (`25,428,542 bytes`).
-- **Phase 5.3 Full-Page Synthetic Manga Benchmark (`scripts/benchmark-manga-fullpage.mjs`, 6 pages / 21 regions):**
-  - Detection `low`: P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `42.6 ms`
-  - Detection `medium` (default): P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `28.7 ms`
-  - Detection `high`: P `65.6%` / R `100.0%` / F1 `79.3%` / RTL order `85.7%` / `25.6 ms`
-  - OCR CER: `original` `6.71%` (`102.0 ms`) vs 2× preprocessed `8.00%` (`125.9 ms`) — **18/18 white bubbles `0.00%` raw**; 3 dark bubbles improved sharply with inversion (`45.5% → 9.1%`, `40.0% → 0.0%`, `55.6% → 0.0%`)
+- **Unit & Integration Tests (Vitest):** 18 / 18 test files, **122 / 122 tests passed** (includes real Node Tesseract.js horizontal & vertical fixture recognition, missing-only Vision retry, retry fingerprint invalidation, concurrent 429 in-flight accounting, mixed RTL band order, truncation metadata & polarity, normalized rotation, and strict `PUSH_MANGA_OVERLAY_TO_TAB` schema tests).
+- **E2E Tests (Playwright):** **12 / 12 tests passed** (`40.4s` — includes Phase 1–4 regressions, real browser Manga Studio OCR/tablet/offline, Phase 5.3 multi-bubble auto-detect/batch OCR/overlay modes/hide-reveal/lookup/90° rotation, MV3 production manifest RPC attacks & CSP `'wasm-unsafe-eval'`, and authorized localhost test copy verifying same-origin `/ch2` vs `/ch1` rejection, stale `documentId` rejection, dynamic scroll tracking `y=340→140`, and SPA `pushState` auto-cleanup).
+- **Secret Scan:** Passed (`220` files checked, including build artifacts).
+- **Unpacked Extension Path:** `C:\Users\LEWIS\.gemini\antigravity\scratch\yakou\apps\extension\.output\chrome-mv3` (`25,442,608 bytes`).
+- **Manual Acceptance Checklist:** [MANUAL_ACCEPTANCE_CHECKLIST.md](MANUAL_ACCEPTANCE_CHECKLIST.md).
+- **Phase 5.3.1 Full-Page Synthetic Manga Benchmark (`scripts/benchmark-manga-fullpage.mjs`, 6 pages / 21 regions):**
+  - Detection `low`: P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `92.9%` / `97.6 ms`
+  - Detection `medium` (default): P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `92.9%` / `60.3 ms`
+  - Detection `high`: P `65.6%` / R `100.0%` / F1 `79.3%` / RTL order `92.9%` / `58.4 ms`
+  - OCR CER: `original` `6.71%` (`234.9 ms`) vs 2× preprocessed `8.00%` (`268.8 ms`) — **18/18 white bubbles `0.00%` raw**; 3 dark bubbles improved sharply with inversion (`45.5% → 9.1%`, `40.0% → 0.0%`, `55.6% → 0.0%`)
   - JPEG batching (`q=0.86`): 1 region → `1` sheet (`5.8 KB`, ~`452` tok) | 4 → `1` (`24.7 KB`, ~`494`) | 8 → `2` (`52.1 KB`, ~`988`) | 14 → `3` (`95.4 KB`, ~`1510`)
   - Overlay placement: `21 / 21` adjacent non-overlapping (`100.0%`), `0` `panel-fallback`
-  - Peak Node RSS: `1319.2 MB` (benchmark-only holding 6 RGBA pages + 2 workers simultaneously)
-- **32-Sample Real Synthetic OCR Benchmark (`tesseract.js@7.0.0`, `4.0.0_best_int`):**
-  - Assets: `15.14 MB` | Init: `jpn` `752.7 ms`, `jpn_vert` `510.2 ms`
-  - Cold recognize: `jpn` `241.5 ms`, `jpn_vert` `162.8 ms`
-  - RSS (2 simultaneous benchmark workers): start `109.7 MB`, peak `249.1 MB`
-  - Overall CER: raw `0.52%` → preprocessed `1.96%` (avg `246.4 ms` raw / `220.2 ms` prep)
-  - `manga_vertical_rtl` (incl. `人はみな誰にも見せぬ自分を持っている`), `manga_tight_crop`, `manga_vertical_ruby`: **0.00%** raw and **0.00%** preprocessed
-  - `manga_screentone`: `0.00%` raw vs `22.22%` preprocessed (adaptive threshold tuned from radius `11`/offset `10` at `66.67%` down to radius `23`/offset `18` at `22.22%`)
+  - Peak Node RSS: `1337.6 MB` (benchmark-only holding 6 RGBA pages + 2 workers simultaneously)
+- **Phase 5.3.1 Sequential 20-Page Browser Memory Benchmark (`scripts/benchmark-manga-memory.mjs`, real Chromium CDP):**
+  - Desktop `1280×800`: cold `1616.7 ms` (det `793.0 ms`), warm mean `1037.4 ms` (det `392.1 ms`), peak JS heap `6.16 MB`, retained post-GC `5.45 → 5.96 → 6.16 MB` (delta **`+0.71 MB`**), max `<canvas>` = `0`, overflow = `0 / 20`
+  - Tablet `768×1024`: cold `482.4 ms` (det `161.2 ms`), warm mean `346.7 ms` (det `120.3 ms`), peak JS heap `6.21 MB`, retained post-GC `5.52 → 6.06 → 6.21 MB` (delta **`+0.69 MB`**), max `<canvas>` = `0`, overflow = `0 / 20`
 
 ## Remaining Limitations
 
 - Live Gemini Vision API calls remain **unverified** (requires an authorized user-owned API key; all automated tests use strict mocked HTTP responses).
-- Real-world stylized manga fonts, hand-lettering, overlapping SFX, and dense screentones can reduce Canvas region detector precision/recall and Tesseract confidence; manual region adjustment and preset retry/opt-in Hybrid Vision remain available.
-- On-page extension overlay cards use fixed viewport coordinates from the capture moment; scrolling or zooming the underlying webpage after pushing the overlay requires re-opening/adjusting it.
+- `JSHeapUsedSize` tracks V8 heap only; Tesseract.js WASM linear memory runs outside V8 heap inside the single dedicated worker.
+- Real-world stylized manga fonts, hand-lettering, overlapping SFX, and dense screentones can reduce Canvas region detector precision/recall and Tesseract confidence; manual region adjustment, preset retry, and opt-in Hybrid Vision remain available.
 - Native APKG export and AnkiConnect remain deferred to Phase 6.

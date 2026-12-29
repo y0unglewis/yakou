@@ -228,6 +228,19 @@ test('Extension MV3 rejects untrusted screenshot OCR RPCs and ships CSP wasm-uns
         type: 'PUSH_MANGA_OVERLAY_TO_TAB',
         tabId: tab?.id ?? 999999,
         expectedOrigin: 'https://mismatch.example',
+        expectedUrl: 'https://mismatch.example/ch1',
+        expectedDocumentId: 'doc_mismatch_1234',
+        captureGeometry: {
+          documentId: 'doc_mismatch_1234',
+          captureId: 'cap_mismatch_1234',
+          captureUrl: 'https://mismatch.example/ch1',
+          scrollX: 0,
+          scrollY: 0,
+          viewportWidth: 1280,
+          viewportHeight: 800,
+          devicePixelRatio: 1,
+          visualZoom: 1,
+        },
         mode: 'bilingual',
         items: [
           {
@@ -246,6 +259,192 @@ test('Extension MV3 rejects untrusted screenshot OCR RPCs and ships CSP wasm-uns
   } finally {
     await ctx.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('Extension MV3 Manga Overlay (authorized localhost test copy): exact URL binding, scroll tracking & SPA cleanup', async () => {
+  test.setTimeout(60_000);
+  const srv = await startStaticServer(WEB_DIST);
+  const tempExtDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yakou-ext-overlay-copy-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yakou-ext-overlay-e2e-'));
+
+  fs.cpSync(EXT_DIR, tempExtDir, { recursive: true });
+  const manifestPath = path.join(tempExtDir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  manifest.host_permissions = [`${srv.url}/*`];
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+
+  const ctx = await chromium.launchPersistentContext(userDataDir, {
+    executablePath: CHROME_PATH,
+    headless: false,
+    args: [
+      '--headless=new',
+      `--disable-extensions-except=${tempExtDir}`,
+      `--load-extension=${tempExtDir}`,
+      '--no-sandbox',
+      '--disable-gpu',
+    ],
+  });
+
+  try {
+    let [sw] = ctx.serviceWorkers();
+    if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15_000 });
+    const extId = new URL(sw.url()).hostname;
+
+    const optionsPage = await ctx.newPage();
+    await optionsPage.goto(`chrome-extension://${extId}/options.html#ocr`);
+
+    const docUrl = `${srv.url}/ch1`;
+    const mangaTab = await ctx.newPage();
+    await mangaTab.setViewportSize({ width: 1200, height: 700 });
+    await mangaTab.goto(docUrl);
+    await mangaTab.evaluate(() => {
+      document.body.style.height = '2400px';
+    });
+
+    const tabId = await optionsPage.evaluate(async (url: string) => {
+      const tabs = await chrome.tabs.query({});
+      return tabs.find((t) => t.url === url)?.id ?? null;
+    }, docUrl);
+    expect(tabId).toBeTruthy();
+
+    // Arm document identity in extension isolated world
+    const docId = 'doc_phase531_test_id';
+    await sw.evaluate(
+      async ({ id, dId }: { id: number; dId: string }) => {
+        await chrome.scripting.executeScript({
+          target: { tabId: id },
+          func: (val: string) => {
+            (globalThis as unknown as { __yakouDocInstanceId?: string }).__yakouDocInstanceId = val;
+          },
+          args: [dId],
+        });
+      },
+      { id: tabId!, dId: docId },
+    );
+
+    // Same origin, DIFFERENT path (/ch2 vs /ch1) MUST be rejected!
+    const sameOriginWrongPath = await optionsPage.evaluate(
+      async ({ id, origin, url, dId }: { id: number; origin: string; url: string; dId: string }) => {
+        return chrome.runtime.sendMessage({
+          type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+          tabId: id,
+          expectedOrigin: origin,
+          expectedUrl: url,
+          expectedDocumentId: dId,
+          captureGeometry: {
+            documentId: dId,
+            captureId: 'cap_same_origin_1',
+            captureUrl: url,
+            scrollX: 0,
+            scrollY: 0,
+            viewportWidth: 1200,
+            viewportHeight: 700,
+            devicePixelRatio: 1,
+            visualZoom: 1,
+          },
+          mode: 'bilingual',
+          items: [{ regionId: 'r1', x: 100, y: 320, width: 160, height: 120, japanese: '静かな夜' }],
+        });
+      },
+      { id: tabId!, origin: srv.url, url: `${srv.url}/ch2`, dId: docId },
+    );
+    expect(sameOriginWrongPath.ok).toBe(false);
+    expect(sameOriginWrongPath.code).toBe('TAB_CHANGED');
+
+    // Wrong documentId on SAME exact URL MUST be rejected (simulates reload/new document)!
+    const wrongDoc = await optionsPage.evaluate(
+      async ({ id, origin, url }: { id: number; origin: string; url: string }) => {
+        return chrome.runtime.sendMessage({
+          type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+          tabId: id,
+          expectedOrigin: origin,
+          expectedUrl: url,
+          expectedDocumentId: 'doc_stale_reloaded_id',
+          captureGeometry: {
+            documentId: 'doc_stale_reloaded_id',
+            captureId: 'cap_stale_doc_1',
+            captureUrl: url,
+            scrollX: 0,
+            scrollY: 0,
+            viewportWidth: 1200,
+            viewportHeight: 700,
+            devicePixelRatio: 1,
+            visualZoom: 1,
+          },
+          mode: 'bilingual',
+          items: [{ regionId: 'r1', x: 100, y: 320, width: 160, height: 120, japanese: '静かな夜' }],
+        });
+      },
+      { id: tabId!, origin: srv.url, url: docUrl },
+    );
+    expect(wrongDoc.ok).toBe(false);
+    expect(wrongDoc.code).toBe('DOCUMENT_CHANGED');
+
+    // Matching exact URL + documentId MUST succeed and mount overlay
+    const pushedOk = await optionsPage.evaluate(
+      async ({ id, origin, url, dId }: { id: number; origin: string; url: string; dId: string }) => {
+        return chrome.runtime.sendMessage({
+          type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+          tabId: id,
+          expectedOrigin: origin,
+          expectedUrl: url,
+          expectedDocumentId: dId,
+          captureGeometry: {
+            documentId: dId,
+            captureId: 'cap_valid_scroll_1',
+            captureUrl: url,
+            scrollX: 0,
+            scrollY: 0,
+            viewportWidth: 1200,
+            viewportHeight: 700,
+            devicePixelRatio: 1,
+            visualZoom: 1,
+          },
+          mode: 'bilingual',
+          items: [
+            {
+              regionId: 'r1',
+              x: 100,
+              y: 340,
+              width: 160,
+              height: 120,
+              japanese: '静かな夜',
+              translationVi: 'Đêm yên tĩnh',
+            },
+          ],
+        });
+      },
+      { id: tabId!, origin: srv.url, url: docUrl, dId: docId },
+    );
+    expect(pushedOk.ok).toBe(true);
+
+    const getAnchorTop = () =>
+      mangaTab.evaluate(() => {
+        const host = document.getElementById('yakou-manga-overlay-host');
+        const card = host?.shadowRoot?.querySelector('[data-yakou-overlay-card="r1"]');
+        return card ? Number(card.getAttribute('data-anchor-top')) : null;
+      });
+
+    expect(await getAnchorTop()).toBe(340);
+
+    // Scroll down 200px -> overlay projected anchor Y must shift by -200px!
+    await mangaTab.evaluate(() => window.scrollTo(0, 200));
+    await expect.poll(getAnchorTop, { timeout: 5_000 }).toBe(140);
+
+    // SPA route change via history.pushState -> overlay must auto-cleanup!
+    await mangaTab.evaluate(() => window.history.pushState({}, '', '/ch2'));
+    await expect
+      .poll(
+        () => mangaTab.evaluate(() => Boolean(document.getElementById('yakou-manga-overlay-host'))),
+        { timeout: 3_000 },
+      )
+      .toBe(false);
+  } finally {
+    await ctx.close();
+    await srv.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(tempExtDir, { recursive: true, force: true });
   }
 });
 
@@ -322,6 +521,21 @@ test('Manga Studio Phase 5.3 auto-detects multiple bubbles, runs batch OCR & tog
       // Clicking Japanese text on overlay triggers dictionary lookup
       await overlayCards.first().locator('button.yk-jp-serif').click();
       await expect(page.locator('.yk-entry-card').first()).toBeVisible();
+
+      // Rotate 90° -> renders rotated preview blob, transforms boxes, clears stale overlays, zero overflow
+      await page.getByTestId('manga-rotate-select').selectOption('90');
+      await expect.poll(async () => boxes.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+      await expect(overlayCards).toHaveCount(0);
+      for (const vp of [
+        { width: 1280, height: 800 },
+        { width: 768, height: 1024 },
+      ]) {
+        await page.setViewportSize(vp);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth + 2,
+        );
+        expect(overflow).toBe(false);
+      }
     } finally {
       if (fs.existsSync(tmpPng)) fs.unlinkSync(tmpPng);
     }

@@ -35,22 +35,33 @@ Detection is strictly decoupled from recognition so users can always inspect, re
 | **`manga-ocr` (Transformer ViT + BERT, ONNX/Transformers.js)** | Apache-2.0 | `~180–450 MB` quantized ONNX | Too large to bundle in an MV3 extension; high RAM on Android tablets | **Deferred — do not bundle** |
 | **Comic-Text-Detector (ONNX)** | GPL-3.0 upstream check needed | `~45–90 MB` | Verify upstream model license compatibility with proprietary Yakou before any adoption | **Do not integrate without legal review** |
 
-## 3. Phase 5.3 Full-Page Benchmark Results (`scripts/benchmark-manga-fullpage.mjs`)
+## 3. Phase 5.3.1 Full-Page & 20-Page Browser Memory Benchmarks
+
+### Full-Page Synthetic Manga Benchmark (`scripts/benchmark-manga-fullpage.mjs`)
 
 6 original synthetic multi-bubble manga pages (**21 ground-truth regions**: white & dark bubbles, vertical RTL columns, horizontal narration/dialogue):
 
 | Metric | Result |
 | --- | --- |
-| Detection `low` | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `42.6 ms` |
-| Detection `medium` (default) | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `28.7 ms` |
-| Detection `high` | P `65.6%` / R `100.0%` / F1 `79.3%` / RTL order `85.7%` / `25.6 ms` |
-| OCR CER (`original` vs 2× preprocessed) | `6.71%` (`102.0 ms`) vs `8.00%` (`125.9 ms`) — **18/18 white bubbles `0.00%` raw** |
+| Detection `low` | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `92.9%` / `97.6 ms` |
+| Detection `medium` (default) | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `92.9%` / `60.3 ms` |
+| Detection `high` | P `65.6%` / R `100.0%` / F1 `79.3%` / RTL order `92.9%` / `58.4 ms` |
+| OCR CER (`original` vs 2× preprocessed) | `6.71%` (`234.9 ms`) vs `8.00%` (`268.8 ms`) — **18/18 white bubbles `0.00%` raw** |
 | Dark bubbles (3 samples, uninverted → inverted) | `45.5% → 9.1%`, `40.0% → 0.0%`, `55.6% → 0.0%` |
 | Batch JPEG (`q=0.86`) — 1 / 4 / 8 / 14 regions | `1` sheet (`5.8 KB`, ~`452` tok) / `1` (`24.7 KB`, ~`494`) / `2` (`52.1 KB`, ~`988`) / `3` (`95.4 KB`, ~`1510`) |
 | Overlay placement non-overlap | `21 / 21` adjacent non-overlapping (`100.0%`), `0` `panel-fallback` |
-| Peak Node RSS (6 pages + 2 workers held in memory) | `1319.2 MB` (benchmark-only; runtime keeps 1 worker + 1 active page) |
+| Peak Node RSS (benchmark-only: 6 pages + 2 workers held at once) | `1337.6 MB` |
 
-> Live Gemini Vision API latency, accuracy, and token usage remain **unverified** (requires a user-owned API key and explicit authorization). Token figures above are approximate tile heuristics only.
+### Sequential 20-Page Browser Memory Benchmark (`scripts/benchmark-manga-memory.mjs`)
+
+Real headless Chromium against built `apps/web/dist` with CDP `HeapProfiler.collectGarbage` + `Performance.getMetrics` after each page:
+
+| Viewport | Cold Page 1 (OCR / det) | Warm Mean 2–20 (OCR / det) | Peak JS Heap | Retained JS Heap (p1 → p10 → p20) | Delta | Max `<canvas>` | Overflow |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Desktop `1280×800` | `1616.7 ms` / `793.0 ms` | `1037.4 ms` / `392.1 ms` | `6.16 MB` | `5.45 → 5.96 → 6.16 MB` | `+0.71 MB` | `0` | `0 / 20` |
+| Tablet `768×1024` | `482.4 ms` / `161.2 ms` | `346.7 ms` / `120.3 ms` | `6.21 MB` | `5.52 → 6.06 → 6.21 MB` | `+0.69 MB` | `0` | `0 / 20` |
+
+> Note: `JSHeapUsedSize` measures V8 heap retention only; Tesseract.js WASM linear memory lives outside V8 heap inside the single dedicated worker. Live Gemini Vision API latency, accuracy, and token usage remain **unverified** (requires a user-owned API key and explicit authorization).
 
 ## 4. Phase 5.3 On-Page Translation Overlays (Implemented)
 
