@@ -7,10 +7,12 @@ import {
   type VisionOcrRequestSheet,
 } from '@yakou/shared-types';
 import {
+  estimateVisionSheetInputTokens,
   executeBatchedVisionOcr,
   GeminiVisionOcrProvider,
   planBatchedSheets,
   sortRegionsReadingOrder,
+  validateVisionRequestSheets,
   verifySheetRegionMapping,
 } from '@yakou/ocr-engine';
 
@@ -158,6 +160,133 @@ describe('Numbered image batching & RTL reading order', () => {
     expect(called).toEqual([1]);
     expect(retry.completedSheetIndices).toEqual([1]);
     expect(retry.failedSheetIndices).toEqual([]);
+  });
+
+  it('detects missing region IDs while preserving valid items in incomplete responses', async () => {
+    const check = verifySheetRegionMapping(
+      ['r1', 'r2', 'r3'],
+      [
+        { regionId: 'r3', transcription: '三', orientation: 'vertical', language: 'ja', uncertain: false },
+        { regionId: 'r1', transcription: '一', orientation: 'vertical', language: 'ja', uncertain: false },
+      ],
+    );
+    expect(check.valid).toBe(true);
+    expect(check.complete).toBe(false);
+    expect(check.missingRegionIds).toEqual(['r2']);
+    expect(check.mapped.map((i) => i.regionId)).toEqual(['r1', 'r3']);
+
+    const summary = await executeBatchedVisionOcr(
+      [{ ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r1', 'r2', 'r3'] }],
+      async () => ({
+        sheetIndex: 0,
+        modelName: 'gemini-test',
+        elapsedMs: 5,
+        items: [
+          { regionId: 'r3', transcription: '三', orientation: 'vertical', language: 'ja', uncertain: false },
+          { regionId: 'r1', transcription: '一', orientation: 'vertical', language: 'ja', uncertain: false },
+        ],
+      }),
+    );
+    expect(summary.incompleteSheetIndices).toEqual([0]);
+    expect(summary.missingRegionIds).toEqual(['r2']);
+    expect(summary.succeededItems.map((i) => i.regionId)).toEqual(['r1', 'r3']);
+  });
+
+  it('stops scheduling new sheets on HTTP 429 and separates completed, failed, and unsent sheets', async () => {
+    const sheets: VisionOcrRequestSheet[] = [0, 1, 2, 3].map((idx) => ({
+      ...SAMPLE_SHEET,
+      sheetIndex: idx,
+      regionIds: [`r${idx}`],
+    }));
+    const called: number[] = [];
+    const summary = await executeBatchedVisionOcr(
+      sheets,
+      async (sheet) => {
+        called.push(sheet.sheetIndex);
+        if (sheet.sheetIndex === 0) {
+          return {
+            sheetIndex: 0,
+            modelName: 'gemini-test',
+            elapsedMs: 5,
+            items: [{ regionId: 'r0', transcription: 'ok', orientation: 'vertical', language: 'ja', uncertain: false }],
+          };
+        }
+        if (sheet.sheetIndex === 1) {
+          const err = new Error('Rate limited (HTTP 429)') as Error & { code: string; httpStatus: number };
+          err.code = 'RATE_LIMITED';
+          err.httpStatus = 429;
+          throw err;
+        }
+        return {
+          sheetIndex: sheet.sheetIndex,
+          modelName: 'gemini-test',
+          elapsedMs: 5,
+          items: [{ regionId: `r${sheet.sheetIndex}`, transcription: 'later', orientation: 'vertical', language: 'ja', uncertain: false }],
+        };
+      },
+      { maxConcurrency: 1 },
+    );
+
+    expect(called).toEqual([0, 1]);
+    expect(summary.completedSheetIndices).toEqual([0]);
+    expect(summary.failedSheetIndices).toEqual([1]);
+    expect(summary.unsentSheetIndices).toEqual([2, 3]);
+    expect(summary.stoppedReason).toMatch(/rate|quota/i);
+  });
+
+  it('rejects duplicate sheetIndex and cross-sheet duplicate regionIds', () => {
+    expect(() =>
+      validateVisionRequestSheets([
+        { ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r1'] },
+        { ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r2'] },
+      ]),
+    ).toThrow(/Duplicate sheetIndex/i);
+
+    expect(() =>
+      validateVisionRequestSheets([
+        { ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r1', 'r2'] },
+        { ...SAMPLE_SHEET, sheetIndex: 1, regionIds: ['r2', 'r3'] },
+      ]),
+    ).toThrow(/duplicate regionId/i);
+  });
+
+  it('preserves submitted reading order regardless of concurrent completion timing', async () => {
+    const sheets: VisionOcrRequestSheet[] = [
+      { ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r-first', 'r-second'] },
+      { ...SAMPLE_SHEET, sheetIndex: 1, regionIds: ['r-third'] },
+    ];
+    const summary = await executeBatchedVisionOcr(
+      sheets,
+      async (sheet) => {
+        // Sheet 0 finishes SLOWER than sheet 1
+        await new Promise((r) => setTimeout(r, sheet.sheetIndex === 0 ? 40 : 5));
+        return {
+          sheetIndex: sheet.sheetIndex,
+          modelName: 'gemini-test',
+          elapsedMs: 5,
+          items: [...sheet.regionIds].reverse().map((id) => ({
+            regionId: id,
+            transcription: id,
+            orientation: 'vertical',
+            language: 'ja',
+            uncertain: false,
+          })),
+        };
+      },
+      { maxConcurrency: 2 },
+    );
+    expect(summary.succeededItems.map((i) => i.regionId)).toEqual(['r-first', 'r-second', 'r-third']);
+  });
+
+  it('estimates Vision input tokens based on sheet dimensions and region count', () => {
+    const small = estimateVisionSheetInputTokens({ width: 300, height: 300, regionIds: ['r1'] });
+    const large = estimateVisionSheetInputTokens({
+      width: 1500,
+      height: 1200,
+      regionIds: ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'],
+    });
+    expect(small).toBeGreaterThan(258);
+    expect(large).toBeGreaterThan(small * 2);
   });
 });
 

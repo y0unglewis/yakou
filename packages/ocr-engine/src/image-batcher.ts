@@ -408,21 +408,87 @@ export async function renderBatchedSheetsCanvas(
 }
 
 /**
- * Strictly validates that every Vision-returned regionId belongs to the submitted sheet
- * and that no duplicate regionIds exist.
+ * Approximate input token estimator for a Vision OCR sheet (NOT authoritative billing data).
+ * Gemini tiles images roughly per 768x768 patch (~258 tokens per tile) plus text prompt overhead.
+ * Always prefer provider-reported `usageMetadata` when available.
+ */
+export function estimateVisionSheetInputTokens(
+  sheet: Pick<VisionOcrRequestSheet, 'width' | 'height' | 'regionIds'>,
+): number {
+  const tilesX = Math.max(1, Math.ceil(Math.max(1, sheet.width) / 768));
+  const tilesY = Math.max(1, Math.ceil(Math.max(1, sheet.height) / 768));
+  const imageTokens = tilesX * tilesY * 258;
+  const promptTokens = 180 + sheet.regionIds.length * 14;
+  return imageTokens + promptTokens;
+}
+
+/**
+ * Validates that a Vision OCR request has no duplicate sheetIndex values and no duplicate
+ * regionId values across the ENTIRE request.
+ */
+export function validateVisionRequestSheets(sheets: VisionOcrRequestSheet[]): void {
+  const seenSheetIndices = new Set<number>();
+  const seenRegionIds = new Set<string>();
+
+  for (const sheet of sheets) {
+    if (seenSheetIndices.has(sheet.sheetIndex)) {
+      throw new Error(`Duplicate sheetIndex (${sheet.sheetIndex}) in Vision OCR request.`);
+    }
+    seenSheetIndices.add(sheet.sheetIndex);
+
+    for (const regionId of sheet.regionIds) {
+      if (!regionId || seenRegionIds.has(regionId)) {
+        throw new Error(
+          `Invalid or duplicate regionId "${regionId}" across Vision OCR request sheets.`,
+        );
+      }
+      seenRegionIds.add(regionId);
+    }
+  }
+}
+
+function isRateOrQuotaStopError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { code?: unknown; httpStatus?: unknown; message?: unknown };
+  if (
+    rec.code === 'RATE_LIMITED' ||
+    rec.code === 'QUOTA_EXCEEDED' ||
+    rec.httpStatus === 429
+  ) {
+    return true;
+  }
+  const msg = typeof rec.message === 'string' ? rec.message : String(err);
+  return /\b429\b|RATE_LIMITED|QUOTA_EXCEEDED/i.test(msg);
+}
+
+/**
+ * Strictly validates Vision-returned regionIds against submitted IDs:
+ * - Rejects unknown/hallucinated IDs and duplicate IDs (`valid: false`).
+ * - Detects incomplete responses (`missingRegionIds`, `complete: false`) while preserving
+ *   all valid returned items sorted in exact submitted reading order.
  */
 export function verifySheetRegionMapping(
   submittedRegionIds: string[],
   returnedItems: VisionOcrRegionItem[],
-): { valid: boolean; error?: string; mapped: VisionOcrRegionItem[] } {
-  const allowed = new Set(submittedRegionIds);
+): {
+  valid: boolean;
+  complete: boolean;
+  missingRegionIds: string[];
+  error?: string;
+  mapped: VisionOcrRegionItem[];
+} {
+  const orderMap = new Map<string, number>();
+  submittedRegionIds.forEach((id, idx) => orderMap.set(id, idx));
+
   const seen = new Set<string>();
   const mapped: VisionOcrRegionItem[] = [];
 
   for (const item of returnedItems) {
-    if (!allowed.has(item.regionId)) {
+    if (!orderMap.has(item.regionId)) {
       return {
         valid: false,
+        complete: false,
+        missingRegionIds: [...submittedRegionIds],
         error: `Vision response returned unknown/unsubmitted regionId "${item.regionId}".`,
         mapped: [],
       };
@@ -430,6 +496,8 @@ export function verifySheetRegionMapping(
     if (seen.has(item.regionId)) {
       return {
         valid: false,
+        complete: false,
+        missingRegionIds: submittedRegionIds.filter((id) => !seen.has(id)),
         error: `Vision response returned duplicate regionId "${item.regionId}".`,
         mapped: [],
       };
@@ -438,14 +506,33 @@ export function verifySheetRegionMapping(
     mapped.push(item);
   }
 
-  return { valid: true, mapped };
+  // Deterministic submitted reading order regardless of model output ordering
+  mapped.sort((a, b) => (orderMap.get(a.regionId) ?? 0) - (orderMap.get(b.regionId) ?? 0));
+
+  const missingRegionIds = submittedRegionIds.filter((id) => !seen.has(id));
+  const complete = missingRegionIds.length === 0;
+  return {
+    valid: true,
+    complete,
+    missingRegionIds,
+    ...(complete
+      ? {}
+      : {
+          error: `Incomplete Vision response: missing ${missingRegionIds.length} region(s): ${missingRegionIds.join(', ')}.`,
+        }),
+    mapped,
+  };
 }
 
 export interface BatchedVisionExecutionSummary {
   succeededItems: VisionOcrRegionItem[];
   completedSheetIndices: number[];
+  incompleteSheetIndices: number[];
   failedSheetIndices: number[];
+  unsentSheetIndices: number[];
+  missingRegionIds: string[];
   sheetErrors: Record<number, string>;
+  stoppedReason?: string;
   totalUsage: {
     promptTokens: number;
     candidatesTokens: number;
@@ -457,8 +544,9 @@ export interface BatchedVisionExecutionSummary {
 
 /**
  * Executes numbered Vision sheets with bounded concurrency (1..3), cancellation,
- * strict region-ID verification, and partial-failure preservation so retries ONLY resend
- * failed sheets (never resending already succeeded batches).
+ * cross-sheet uniqueness validation, strict region-ID verification, immediate early-stop
+ * on HTTP 429 / exhausted quota, stable reading order, and partial-failure preservation so
+ * retries ONLY resend failed/missing/unsent sheets (never resending succeeded regions).
  */
 export async function executeBatchedVisionOcr(
   sheets: VisionOcrRequestSheet[],
@@ -472,32 +560,48 @@ export async function executeBatchedVisionOcr(
     onlySheetIndices?: ReadonlySet<number>;
   },
 ): Promise<BatchedVisionExecutionSummary> {
+  validateVisionRequestSheets(sheets);
+
   const maxConcurrency = Math.max(1, Math.min(3, options?.maxConcurrency ?? 2));
   const targetSheets = options?.onlySheetIndices
     ? sheets.filter((s) => options.onlySheetIndices!.has(s.sheetIndex))
     : [...sheets];
 
+  // Global reading order map (sheet submission order -> region submission order)
+  const regionGlobalOrder = new Map<string, number>();
+  let orderCounter = 0;
+  for (const s of sheets) {
+    for (const rid of s.regionIds) {
+      regionGlobalOrder.set(rid, orderCounter++);
+    }
+  }
+
   const succeededItems: VisionOcrRegionItem[] = [];
   const completedSheetIndices: number[] = [];
+  const incompleteSheetIndices: number[] = [];
   const failedSheetIndices: number[] = [];
+  const unsentSheetIndices: number[] = [];
+  const missingRegionIds: string[] = [];
   const sheetErrors: Record<number, string> = {};
   const totalUsage = { promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 0 };
   let modelName: string | undefined;
+  let stopScheduling = false;
+  let stoppedReason: string | undefined;
 
   let cursor = 0;
   const workerCount = Math.min(maxConcurrency, targetSheets.length);
 
   const runWorker = async () => {
     while (cursor < targetSheets.length) {
-      if (options?.signal?.aborted) {
-        const skipped = targetSheets[cursor++];
-        if (skipped) {
-          failedSheetIndices.push(skipped.sheetIndex);
-          sheetErrors[skipped.sheetIndex] = 'Cancelled';
-        }
+      const sheet = targetSheets[cursor++];
+      if (!sheet) break;
+
+      if (stopScheduling || options?.signal?.aborted) {
+        unsentSheetIndices.push(sheet.sheetIndex);
+        sheetErrors[sheet.sheetIndex] = stoppedReason ?? 'Cancelled before sending';
         continue;
       }
-      const sheet = targetSheets[cursor++]!;
+
       const localAbort = new AbortController();
       const onParentAbort = () => localAbort.abort();
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
@@ -511,8 +615,16 @@ export async function executeBatchedVisionOcr(
           continue;
         }
         modelName = modelName ?? res.modelName;
-        succeededItems.push(...check.mapped);
-        completedSheetIndices.push(sheet.sheetIndex);
+        if (check.mapped.length > 0) {
+          succeededItems.push(...check.mapped);
+        }
+        if (check.complete) {
+          completedSheetIndices.push(sheet.sheetIndex);
+        } else {
+          incompleteSheetIndices.push(sheet.sheetIndex);
+          missingRegionIds.push(...check.missingRegionIds);
+          if (check.error) sheetErrors[sheet.sheetIndex] = check.error;
+        }
         if (res.usage) {
           totalUsage.promptTokens += res.usage.promptTokens ?? 0;
           totalUsage.candidatesTokens += res.usage.candidatesTokens ?? 0;
@@ -521,7 +633,12 @@ export async function executeBatchedVisionOcr(
         }
       } catch (err) {
         failedSheetIndices.push(sheet.sheetIndex);
-        sheetErrors[sheet.sheetIndex] = err instanceof Error ? err.message : String(err);
+        const msg = err instanceof Error ? err.message : String(err);
+        sheetErrors[sheet.sheetIndex] = msg;
+        if (isRateOrQuotaStopError(err) && !stopScheduling) {
+          stopScheduling = true;
+          stoppedReason = `Stopped scheduling after rate/quota limit: ${msg}`;
+        }
       } finally {
         options?.signal?.removeEventListener('abort', onParentAbort);
       }
@@ -529,14 +646,25 @@ export async function executeBatchedVisionOcr(
   };
 
   await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+  // Preserve deterministic reading order regardless of concurrent completion order
+  succeededItems.sort(
+    (a, b) => (regionGlobalOrder.get(a.regionId) ?? 0) - (regionGlobalOrder.get(b.regionId) ?? 0),
+  );
   completedSheetIndices.sort((a, b) => a - b);
+  incompleteSheetIndices.sort((a, b) => a - b);
   failedSheetIndices.sort((a, b) => a - b);
+  unsentSheetIndices.sort((a, b) => a - b);
 
   return {
     succeededItems,
     completedSheetIndices,
+    incompleteSheetIndices,
     failedSheetIndices,
+    unsentSheetIndices,
+    missingRegionIds,
     sheetErrors,
+    ...(stoppedReason ? { stoppedReason } : {}),
     totalUsage,
     modelName,
   };

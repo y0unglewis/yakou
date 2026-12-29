@@ -7,6 +7,7 @@ export const OcrLanguageModelSchema = z.enum(['jpn', 'jpn_vert']);
 export type OcrLanguageModel = z.infer<typeof OcrLanguageModelSchema>;
 
 export const OcrPresetIdSchema = z.enum([
+  'original',
   'default',
   'manga-vertical',
   'manga-horizontal',

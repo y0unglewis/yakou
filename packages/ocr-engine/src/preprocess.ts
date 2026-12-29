@@ -17,6 +17,24 @@ export interface OcrPresetDefinition {
 }
 
 export const OCR_PRESETS: Record<Exclude<OcrPresetId, 'custom'>, OcrPresetDefinition> = {
+  original: {
+    id: 'original',
+    labelVi: 'Ảnh gốc + lề trắng (ưu tiên)',
+    labelEn: 'Original + padding (recommended first)',
+    orientation: 'auto',
+    config: {
+      grayscale: false,
+      contrast: 1,
+      threshold: null,
+      invert: false,
+      upscale: 1,
+      rotation: 0,
+      adaptiveThreshold: false,
+      denoise: false,
+      padding: 16,
+      psm: 'auto',
+    },
+  },
   default: {
     id: 'default',
     labelVi: 'Mặc định (nhanh)',

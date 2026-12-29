@@ -5,3 +5,5 @@ export * from './tesseract-provider.js';
 export * from './image-batcher.js';
 export * from './gemini-vision-provider.js';
 export * from './region-detector.js';
+export * from './canvas-region-detector.js';
+export * from './overlay-layout.js';

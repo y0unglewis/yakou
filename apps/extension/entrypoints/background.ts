@@ -1,8 +1,10 @@
 import { ShardedDictionaryEngine } from '@yakou/dictionary';
 import {
+  estimateVisionSheetInputTokens,
   executeBatchedVisionOcr,
   GeminiVisionOcrProvider,
   mapViewportRectToBitmap,
+  validateVisionRequestSheets,
 } from '@yakou/ocr-engine';
 import {
   DEFAULT_YAKOU_SETTINGS,
@@ -734,6 +736,16 @@ export default defineBackground(() => {
           };
         }
 
+        try {
+          validateVisionRequestSheets(msg.sheets);
+        } catch (err) {
+          return {
+            ok: false,
+            code: 'INVALID_REQUEST',
+            error: err instanceof Error ? err.message : 'Invalid Vision OCR request sheets.',
+          };
+        }
+
         const reqId =
           msg.requestId ??
           `vis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -759,7 +771,7 @@ export default defineBackground(() => {
                   signal: sheetSignal,
                 });
                 await quota.recordSuccess({
-                  estimatedInputTokens: 258,
+                  estimatedInputTokens: estimateVisionSheetInputTokens(sheet),
                   estimatedOutputTokens: estimateTokens(
                     res.items
                       .map((i) => `${i.transcription} ${i.translationVi ?? ''} ${i.translationEn ?? ''}`)
