@@ -1,20 +1,21 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type {
-  AuthorizedOrigin,
-  OcrAttachment,
-  ReaderBookmark,
-  ReaderChapter,
-  ReaderDocument,
-  ReaderPreferences,
-  ReaderSessionLog,
-  ReaderWordOverride,
-  SrsCard,
-  SrsDeck,
-  SrsNote,
-  SrsReviewLog,
-  SrsStudySession,
-  VocabularyItem,
-  YakouSettings,
+import {
+  DEFAULT_OCR_SETTINGS,
+  type AuthorizedOrigin,
+  type OcrAttachment,
+  type ReaderBookmark,
+  type ReaderChapter,
+  type ReaderDocument,
+  type ReaderPreferences,
+  type ReaderSessionLog,
+  type ReaderWordOverride,
+  type SrsCard,
+  type SrsDeck,
+  type SrsNote,
+  type SrsReviewLog,
+  type SrsStudySession,
+  type VocabularyItem,
+  type YakouSettings,
 } from '@yakou/shared-types';
 import type { DailyUsageRecord, TranslationCacheEntry } from '@yakou/translation-engine';
 
@@ -146,6 +147,43 @@ export class YakouDatabase extends Dexie {
       readerSessions: 'id, documentId, dayKey, startedAt',
       ocrAttachments: 'id, vocabularyId, createdAt',
     });
+
+    // Schema v7: adds backward-compatible OCR provider & separate externalImageConsent settings
+    this.version(7)
+      .stores({
+        vocabulary: 'id, &dedupeKey, headword, reading, jlptLevel, *tags, createdAt, updatedAt',
+        settings: 'key',
+        authorizedOrigins: 'origin, enabledAt',
+        translationCache: 'key, providerId, createdAt, expiresAt',
+        translationUsage: 'dateKey',
+        decks: 'id, parentId, name, createdAt',
+        srsNotes: 'id, &dedupeKey, vocabularyId, deckId, jlptLevel, *tags, createdAt, updatedAt',
+        srsCards: 'id, noteId, deckId, cardType, [noteId+cardType], createdAt',
+        reviewLogs: 'id, &reviewEventId, cardId, noteId, deckId, dayKey, reviewedAt',
+        studySessions: 'id, deckId, dayKey, startedAt',
+        readerDocuments: 'id, format, title, lastOpenedAt, createdAt',
+        readerChapters: 'id, documentId, [documentId+index]',
+        readerBookmarks: 'id, documentId, [documentId+chapterIndex], createdAt',
+        readerWordOverrides: 'dedupeKey, status, updatedAt',
+        readerSessions: 'id, documentId, dayKey, startedAt',
+        ocrAttachments: 'id, vocabularyId, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('settings')
+          .toCollection()
+          .modify((row: Partial<SettingsRow>) => {
+            if (row.key === 'app' && row.value && typeof row.value === 'object') {
+              const val = row.value as Partial<YakouSettings>;
+              if (!val.ocr) {
+                val.ocr = {
+                  ...DEFAULT_OCR_SETTINGS,
+                  visionTargets: [...DEFAULT_OCR_SETTINGS.visionTargets],
+                };
+              }
+            }
+          });
+      });
   }
 }
 

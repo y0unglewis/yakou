@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { CreateVocabularyInputSchema } from './vocabulary.js';
 import { YakouSettingsSchema } from './settings.js';
 import { TranslationTargetLanguageSchema } from './translation.js';
-import { OcrCropRectSchema } from './ocr.js';
+import {
+  OcrCropRectSchema,
+  VisionOcrOperationSchema,
+  VisionOcrRequestSheetSchema,
+} from './ocr.js';
 
 export const RuntimeMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('PING') }).strict(),
@@ -137,6 +141,23 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('CONSUME_PENDING_OCR_CROP') }).strict(),
+  // --- Phase 5.2 Gemini Vision OCR RPCs (trusted extension pages ONLY!) ---
+  z
+    .object({
+      type: z.literal('VISION_OCR_REGIONS'),
+      operation: VisionOcrOperationSchema,
+      sheets: z.array(VisionOcrRequestSheetSchema).min(1).max(16),
+      targets: z.array(TranslationTargetLanguageSchema).min(1).max(2).optional(),
+      sessionLanguageHint: z.enum(['ja', 'zh', 'mixed', 'auto']).optional(),
+      requestId: z.string().min(1).max(64).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('CANCEL_VISION_OCR'),
+      requestId: z.string().min(1).max(64),
+    })
+    .strict(),
 ]);
 
 export type RuntimeMessage = z.infer<typeof RuntimeMessageSchema>;
@@ -149,6 +170,8 @@ export const TRUSTED_ONLY_MESSAGE_TYPES = new Set<RuntimeMessage['type']>([
   'LIST_GEMINI_MODELS',
   'START_SCREENSHOT_OCR',
   'CONSUME_PENDING_OCR_CROP',
+  'VISION_OCR_REGIONS',
+  'CANCEL_VISION_OCR',
 ]);
 
 export interface RuntimeErrorResponse {

@@ -14,7 +14,12 @@ export async function updateSettings(
   patch: Partial<YakouSettings>,
 ): Promise<YakouSettings> {
   const current = await getSettings(db);
-  const merged = YakouSettingsSchema.parse({ ...current, ...patch });
+  const merged = YakouSettingsSchema.parse({
+    ...current,
+    ...patch,
+    ...(patch.translation ? { translation: { ...current.translation, ...patch.translation } } : {}),
+    ...(patch.ocr ? { ocr: { ...current.ocr, ...patch.ocr } } : {}),
+  });
   await db.settings.put({
     key: 'app',
     value: merged,

@@ -228,8 +228,10 @@ export function OptionsApp() {
         {tab === 'translation' ? (
           <TranslationSettingsPanel
             settings={settings.translation}
+            ocrSettings={settings.ocr}
             locale={settings.locale}
             onUpdate={(translation) => handleUpdateSettings({ translation })}
+            onUpdateOcr={(ocr) => handleUpdateSettings({ ocr })}
           />
         ) : null}
 

@@ -367,6 +367,9 @@ importers:
       '@yakou/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+      '@yakou/translation-engine':
+        specifier: workspace:*
+        version: link:../translation-engine
       tesseract.js:
         specifier: ^7.0.0
         version: 7.0.0

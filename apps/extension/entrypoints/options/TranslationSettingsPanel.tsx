@@ -3,6 +3,8 @@ import {
   getMessages,
   type GeminiModelInfo,
   type Locale,
+  type OcrProviderMode,
+  type OcrSettings,
   type PairAvailabilityMap,
   type RuntimeMessage,
   type RuntimeResponse,
@@ -21,14 +23,18 @@ function sendMsg<T>(msg: RuntimeMessage): Promise<RuntimeResponse<T>> {
 
 export interface TranslationSettingsPanelProps {
   settings: TranslationSettings;
+  ocrSettings?: OcrSettings;
   locale: Locale;
   onUpdate: (patch: TranslationSettings) => Promise<void>;
+  onUpdateOcr?: (patch: OcrSettings) => Promise<void>;
 }
 
 export function TranslationSettingsPanel({
   settings,
+  ocrSettings,
   locale,
   onUpdate,
+  onUpdateOcr,
 }: TranslationSettingsPanelProps) {
   const t = getMessages(locale);
   const [localBuiltIn] = useState(() => new ChromeBuiltInProvider());
@@ -487,6 +493,46 @@ export function TranslationSettingsPanel({
           </button>
         </div>
       </section>
+
+      {ocrSettings && onUpdateOcr ? (
+        <section className="yk-entry-card" style={{ gap: 10 }} data-testid="ocr-vision-settings-section">
+          <h2 style={{ margin: 0, fontSize: 16 }}>Cấu hình OCR &amp; Gemini Vision (Extension BYOK)</h2>
+          <label>
+            <div className="yk-meaning-label" style={{ marginBottom: 4 }}>
+              Chế độ nhận dạng OCR
+            </div>
+            <select
+              className="yk-select"
+              value={ocrSettings.mode}
+              onChange={(e) =>
+                void onUpdateOcr({ ...ocrSettings, mode: e.target.value as OcrProviderMode })
+              }
+              data-testid="ocr-provider-mode-select"
+            >
+              <option value="local">Local (Tesseract.js ngoại tuyến — không gửi ảnh)</option>
+              <option value="hybrid">Hybrid (Local trước, thử lại Gemini Vision khi bạn xác nhận)</option>
+              <option value="gemini-vision">Gemini Vision BYOK (chỉ khi bạn nhấn chạy Vision)</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={ocrSettings.externalImageConsent}
+              onChange={(e) =>
+                void onUpdateOcr({ ...ocrSettings, externalImageConsent: e.target.checked })
+              }
+              data-testid="external-image-consent-checkbox"
+            />
+            Tôi đồng ý gửi VÙNG ẢNH được chọn tới official Gemini API (tách biệt với quyền gửi văn bản)
+          </label>
+          <div className="yk-provenance">
+            Mặc định TẮT. Quyền gửi văn bản dịch không cho phép tải ảnh. Gemini Vision chạy độc quyền
+            trong background trusted context của extension và có thể phát sinh phí nếu project Gemini
+            của bạn bật thanh toán (billing). Yakou Web Studio không bao giờ sử dụng Gemini Vision.
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

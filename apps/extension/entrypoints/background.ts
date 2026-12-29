@@ -1,5 +1,9 @@
 import { ShardedDictionaryEngine } from '@yakou/dictionary';
-import { mapViewportRectToBitmap } from '@yakou/ocr-engine';
+import {
+  executeBatchedVisionOcr,
+  GeminiVisionOcrProvider,
+  mapViewportRectToBitmap,
+} from '@yakou/ocr-engine';
 import {
   DEFAULT_YAKOU_SETTINGS,
   RuntimeMessageSchema,
@@ -157,6 +161,7 @@ export default defineBackground(() => {
 
   const db = createYakouDatabase('yakou_extension_db');
   const activeControllers = new Map<string, AbortController>();
+  const activeVisionControllers = new Map<string, AbortController>();
   let pendingCapture: PendingOcrCapture | null = null;
 
   // Cancel any armed screenshot capture if the target tab closes or navigates away
@@ -196,6 +201,20 @@ export default defineBackground(() => {
   // (overlay on secure pages, popup.html, options.html) — never in the Service Worker
   // or a misused offscreen document. Background hosts Gemini BYOK only.
   const geminiProvider = new GeminiProvider({
+    getApiKey: async () => {
+      const hasHost = await chrome.permissions.contains({ origins: [GEMINI_HOST_PATTERN] });
+      if (!hasHost) {
+        throw new TranslationError(
+          'FORBIDDEN',
+          'Chưa cấp quyền kết nối tới generativelanguage.googleapis.com. Hãy mở Cài đặt Dịch thuật và nhấn Kiểm tra kết nối.',
+          { providerId: 'gemini-byok' },
+        );
+      }
+      return getSessionGeminiKey();
+    },
+  });
+
+  const geminiVisionProvider = new GeminiVisionOcrProvider({
     getApiKey: async () => {
       const hasHost = await chrome.permissions.contains({ origins: [GEMINI_HOST_PATTERN] });
       if (!hasHost) {
@@ -670,6 +689,122 @@ export default defineBackground(() => {
           await chrome.storage.session.remove(PENDING_OCR_CROP_SESSION_KEY);
         }
         return { ok: true, data: payload };
+      }
+
+      // --- Phase 5.2 Gemini Vision OCR RPCs (trusted extension pages ONLY) ---
+      case 'VISION_OCR_REGIONS': {
+        const settings = await getSettings(db);
+        if (settings.ocr.mode === 'local') {
+          return {
+            ok: false,
+            code: 'FORBIDDEN',
+            error: 'Chế độ OCR đang đặt là Local (ngoại tuyến). Không gửi ảnh tới Gemini Vision.',
+          };
+        }
+        if (settings.ocr.externalImageConsent !== true) {
+          return {
+            ok: false,
+            code: 'CONSENT_REQUIRED',
+            error:
+              'Cần bật đồng ý gửi ẢNH tới Gemini Vision trong Cài đặt (quyền gửi ảnh tách biệt với quyền gửi văn bản).',
+          };
+        }
+        const model = settings.translation.geminiModel?.trim();
+        if (!model) {
+          return {
+            ok: false,
+            code: 'MODEL_UNAVAILABLE',
+            error: 'Vui lòng chọn mô hình Gemini thủ công trong Cài đặt Dịch thuật trước khi chạy Vision OCR.',
+          };
+        }
+        const key = await getSessionGeminiKey();
+        if (!key) {
+          return {
+            ok: false,
+            code: 'MISSING_API_KEY',
+            error: 'Chưa có khóa Gemini API trong phiên làm việc hiện tại.',
+          };
+        }
+        const hasHost = await chrome.permissions.contains({ origins: [GEMINI_HOST_PATTERN] });
+        if (!hasHost) {
+          return {
+            ok: false,
+            code: 'FORBIDDEN',
+            error: 'Chưa cấp quyền truy cập generativelanguage.googleapis.com.',
+          };
+        }
+
+        const reqId =
+          msg.requestId ??
+          `vis_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        const controller = new AbortController();
+        activeVisionControllers.set(reqId, controller);
+
+        try {
+          const targets = msg.targets ?? settings.ocr.visionTargets;
+          quota.updateConfig(settings.translation.quota);
+          const summary = await executeBatchedVisionOcr(
+            msg.sheets,
+            async (sheet, sheetSignal) => {
+              const release = await quota.acquire({ isExternal: true });
+              try {
+                const res = await geminiVisionProvider.recognizeSheet({
+                  sheet,
+                  operation: msg.operation,
+                  targets,
+                  model,
+                  externalImageConsent: settings.ocr.externalImageConsent,
+                  sessionLanguageHint: msg.sessionLanguageHint,
+                  apiKey: key,
+                  signal: sheetSignal,
+                });
+                await quota.recordSuccess({
+                  estimatedInputTokens: 258,
+                  estimatedOutputTokens: estimateTokens(
+                    res.items
+                      .map((i) => `${i.transcription} ${i.translationVi ?? ''} ${i.translationEn ?? ''}`)
+                      .join(' '),
+                  ),
+                  ...(res.usage?.promptTokens !== undefined
+                    ? { reportedPromptTokens: res.usage.promptTokens }
+                    : {}),
+                  ...(res.usage?.candidatesTokens !== undefined
+                    ? { reportedCandidatesTokens: res.usage.candidatesTokens }
+                    : {}),
+                  ...(res.usage?.thoughtsTokens !== undefined
+                    ? { reportedThoughtsTokens: res.usage.thoughtsTokens }
+                    : {}),
+                  ...(res.usage?.totalTokens !== undefined
+                    ? { reportedTotalTokens: res.usage.totalTokens }
+                    : {}),
+                });
+                return res;
+              } catch (err) {
+                await quota.recordFailure();
+                throw err;
+              } finally {
+                release();
+              }
+            },
+            {
+              maxConcurrency: settings.ocr.maxBatchConcurrency,
+              signal: controller.signal,
+            },
+          );
+          return { ok: true, data: { requestId: reqId, ...summary } };
+        } finally {
+          activeVisionControllers.delete(reqId);
+        }
+      }
+
+      case 'CANCEL_VISION_OCR': {
+        const controller = activeVisionControllers.get(msg.requestId);
+        if (controller) {
+          controller.abort();
+          activeVisionControllers.delete(msg.requestId);
+          return { ok: true, data: { cancelled: true } };
+        }
+        return { ok: true, data: { cancelled: false } };
       }
     }
   }

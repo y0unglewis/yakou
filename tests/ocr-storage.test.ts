@@ -85,11 +85,59 @@ describe('Dexie v6 OCR storage, migration & FSRS preservation', () => {
 
     const upgraded = createYakouDatabase(dbName);
     await upgraded.open();
-    expect(upgraded.verno).toBe(6);
+    expect(upgraded.verno).toBe(7);
     const preserved = await upgraded.vocabulary.get('voc_legacy_1');
     expect(preserved?.headword).toBe('夜行');
     expect(await upgraded.ocrAttachments.count()).toBe(0);
     upgraded.close();
+  });
+
+  it('upgrades existing v6 database to v7 adding default ocr settings with externalImageConsent=false', async () => {
+    const dbName = uniqueDbName('yakou_v6_to_v7');
+    const v6 = new Dexie(dbName);
+    v6.version(6).stores({
+      vocabulary: 'id, &dedupeKey, headword, reading, jlptLevel, *tags, createdAt, updatedAt',
+      settings: 'key',
+      authorizedOrigins: 'origin, enabledAt',
+      translationCache: 'key, providerId, createdAt, expiresAt',
+      translationUsage: 'dateKey',
+      decks: 'id, parentId, name, createdAt',
+      srsNotes: 'id, &dedupeKey, vocabularyId, deckId, jlptLevel, *tags, createdAt, updatedAt',
+      srsCards: 'id, noteId, deckId, cardType, [noteId+cardType], createdAt',
+      reviewLogs: 'id, &reviewEventId, cardId, noteId, deckId, dayKey, reviewedAt',
+      studySessions: 'id, deckId, dayKey, startedAt',
+      readerDocuments: 'id, format, title, lastOpenedAt, createdAt',
+      readerChapters: 'id, documentId, [documentId+index]',
+      readerBookmarks: 'id, documentId, [documentId+chapterIndex], createdAt',
+      readerWordOverrides: 'dedupeKey, status, updatedAt',
+      readerSessions: 'id, documentId, dayKey, startedAt',
+      ocrAttachments: 'id, vocabularyId, createdAt',
+    });
+    await v6.open();
+    await v6.table('settings').put({
+      key: 'app',
+      value: {
+        theme: 'dark',
+        locale: 'vi',
+        showFurigana: true,
+        showSinoVi: true,
+        showEnglish: true,
+        captureSentenceByDefault: false,
+        captureSourceUrlByDefault: false,
+        popupMaxCandidates: 5,
+      },
+      updatedAt: '2026-12-29T00:00:00.000Z',
+    });
+    v6.close();
+
+    const v7 = createYakouDatabase(dbName);
+    await v7.open();
+    expect(v7.verno).toBe(7);
+    const appRow = await v7.settings.get('app');
+    const ocr = (appRow?.value as { ocr?: { mode: string; externalImageConsent: boolean } })?.ocr;
+    expect(ocr?.mode).toBe('local');
+    expect(ocr?.externalImageConsent).toBe(false);
+    v7.close();
   });
 
   it('saves OCR vocabulary with provenance, optional user-consented attachment, and cleans up on delete', async () => {
