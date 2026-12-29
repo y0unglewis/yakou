@@ -1,0 +1,561 @@
+{
+  "generatedAt": "2026-12-29T07:56:10.692Z",
+  "pages": 6,
+  "totalGroundTruthRegions": 21,
+  "detection": {
+    "low": {
+      "tp": 21,
+      "fp": 1,
+      "fn": 0,
+      "precision": 0.9545,
+      "recall": 1,
+      "f1": 0.9767,
+      "readingOrderPairwiseAccuracy": 0.8929,
+      "meanLatencyMs": 42.6,
+      "perPage": [
+        {
+          "pageId": "p1_rtl_dialogue",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 61.8
+        },
+        {
+          "pageId": "p2_mixed_panels",
+          "gtCount": 4,
+          "detectedCount": 4,
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 48.9
+        },
+        {
+          "pageId": "p3_dark_bubbles",
+          "gtCount": 3,
+          "detectedCount": 4,
+          "tp": 3,
+          "fp": 1,
+          "fn": 0,
+          "elapsedMs": 53
+        },
+        {
+          "pageId": "p4_tight_vertical",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 33.6
+        },
+        {
+          "pageId": "p5_horizontal_speech",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 26.4
+        },
+        {
+          "pageId": "p6_crowded_5bubbles",
+          "gtCount": 5,
+          "detectedCount": 5,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 31.9
+        }
+      ]
+    },
+    "medium": {
+      "tp": 21,
+      "fp": 1,
+      "fn": 0,
+      "precision": 0.9545,
+      "recall": 1,
+      "f1": 0.9767,
+      "readingOrderPairwiseAccuracy": 0.8929,
+      "meanLatencyMs": 28.7,
+      "perPage": [
+        {
+          "pageId": "p1_rtl_dialogue",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 27.9
+        },
+        {
+          "pageId": "p2_mixed_panels",
+          "gtCount": 4,
+          "detectedCount": 4,
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 33.7
+        },
+        {
+          "pageId": "p3_dark_bubbles",
+          "gtCount": 3,
+          "detectedCount": 4,
+          "tp": 3,
+          "fp": 1,
+          "fn": 0,
+          "elapsedMs": 24
+        },
+        {
+          "pageId": "p4_tight_vertical",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 25.8
+        },
+        {
+          "pageId": "p5_horizontal_speech",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 31
+        },
+        {
+          "pageId": "p6_crowded_5bubbles",
+          "gtCount": 5,
+          "detectedCount": 5,
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 29.5
+        }
+      ]
+    },
+    "high": {
+      "tp": 21,
+      "fp": 11,
+      "fn": 0,
+      "precision": 0.6563,
+      "recall": 1,
+      "f1": 0.7925,
+      "readingOrderPairwiseAccuracy": 0.8571,
+      "meanLatencyMs": 25.6,
+      "perPage": [
+        {
+          "pageId": "p1_rtl_dialogue",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 24.1
+        },
+        {
+          "pageId": "p2_mixed_panels",
+          "gtCount": 4,
+          "detectedCount": 4,
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 27.7
+        },
+        {
+          "pageId": "p3_dark_bubbles",
+          "gtCount": 3,
+          "detectedCount": 10,
+          "tp": 3,
+          "fp": 7,
+          "fn": 0,
+          "elapsedMs": 23.5
+        },
+        {
+          "pageId": "p4_tight_vertical",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 26
+        },
+        {
+          "pageId": "p5_horizontal_speech",
+          "gtCount": 3,
+          "detectedCount": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "elapsedMs": 24.6
+        },
+        {
+          "pageId": "p6_crowded_5bubbles",
+          "gtCount": 5,
+          "detectedCount": 9,
+          "tp": 5,
+          "fp": 4,
+          "fn": 0,
+          "elapsedMs": 27.6
+        }
+      ]
+    }
+  },
+  "ocr": {
+    "sampleCount": 21,
+    "meanRawCer": 0.0671,
+    "meanPreprocessedCer": 0.08,
+    "meanRawLatencyMs": 102,
+    "meanPreprocessedLatencyMs": 125.9,
+    "samples": [
+      {
+        "regionId": "p1_r1",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "今夜の月がきれいだ",
+        "rawText": "今夜の\n月がきれいだ",
+        "rawCer": 0,
+        "rawMs": 135.4,
+        "prepText": "今夜の\n月がきれいだ",
+        "prepCer": 0,
+        "prepMs": 100
+      },
+      {
+        "regionId": "p1_r2",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "本当に静かな夜だな",
+        "rawText": "本当に\n静かな夜だな",
+        "rawCer": 0,
+        "rawMs": 55.2,
+        "prepText": "本当に\n静かな夜だな",
+        "prepCer": 0,
+        "prepMs": 86
+      },
+      {
+        "regionId": "p1_r3",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "少しだけ歩いて帰ろう",
+        "rawText": "少しだけ\n歩いて帰ろう",
+        "rawCer": 0,
+        "rawMs": 77.1,
+        "prepText": "少しだけ\n歩いて帰ろう",
+        "prepCer": 0,
+        "prepMs": 107.5
+      },
+      {
+        "regionId": "p2_r1",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "もうすぐ終電の時間",
+        "rawText": "もうすぐ\n終電の時間",
+        "rawCer": 0,
+        "rawMs": 73.2,
+        "prepText": "もうすぐ\n終電の時間",
+        "prepCer": 0,
+        "prepMs": 83.5
+      },
+      {
+        "regionId": "p2_r2",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "急がないと間に合わない",
+        "rawText": "急がないと\n間に合わない",
+        "rawCer": 0,
+        "rawMs": 77.9,
+        "prepText": "急がないと\n間に合わない",
+        "prepCer": 0,
+        "prepMs": 138.2
+      },
+      {
+        "regionId": "p2_r3",
+        "orientation": "horizontal",
+        "dark": false,
+        "expected": "駅前の時計は十一時を指していた。",
+        "rawText": "駅前の時計は十一時を\n指していた。",
+        "rawCer": 0,
+        "rawMs": 165.9,
+        "prepText": "駅前の時計は十一時を\n指していた。",
+        "prepCer": 0,
+        "prepMs": 132.8
+      },
+      {
+        "regionId": "p2_r4",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "走ろう間に合うはず",
+        "rawText": "走ろう\n間に合うはず",
+        "rawCer": 0,
+        "rawMs": 54.7,
+        "prepText": "人\n日-=へココ、\n間に合うはず",
+        "prepCer": 0.8889,
+        "prepMs": 163.7
+      },
+      {
+        "regionId": "p3_r1",
+        "orientation": "vertical",
+        "dark": true,
+        "expected": "誰もいない暗いホームで",
+        "rawText": "『ぎー\n誰もいない\n暗いホームで\nF k",
+        "rawCer": 0.4545,
+        "rawMs": 168.1,
+        "prepText": "誰もいない\n了いホームで",
+        "prepCer": 0.0909,
+        "prepMs": 107.9
+      },
+      {
+        "regionId": "p3_r2",
+        "orientation": "horizontal",
+        "dark": true,
+        "expected": "ただ風の音だけが聞こえていた。",
+        "rawText": "| 公 |\nただ風の音だけが\n聞こえていた。\n[ き |",
+        "rawCer": 0.4,
+        "rawMs": 175.2,
+        "prepText": "ただ風の音だけが\n聞こえていた。",
+        "prepCer": 0,
+        "prepMs": 98
+      },
+      {
+        "regionId": "p3_r3",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "誰かそこにいるのか",
+        "rawText": "誰かそこに\nいるのか",
+        "rawCer": 0,
+        "rawMs": 60.4,
+        "prepText": "誰かそこに\nいるのか",
+        "prepCer": 0,
+        "prepMs": 106.9
+      },
+      {
+        "regionId": "p4_r1",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "人はみな誰にも見せぬ自分を持っている",
+        "rawText": "人はみな\n誰にも見せぬ自分を\n持っている",
+        "rawCer": 0,
+        "rawMs": 139,
+        "prepText": "人はみな\n誰にも見せぬ自分を\n持っている",
+        "prepCer": 0,
+        "prepMs": 213.9
+      },
+      {
+        "regionId": "p4_r2",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "君の言葉を忘れていない",
+        "rawText": "君の言葉を\n忘れていない",
+        "rawCer": 0,
+        "rawMs": 90.9,
+        "prepText": "君の言葉を\n忘れていない",
+        "prepCer": 0,
+        "prepMs": 142.4
+      },
+      {
+        "regionId": "p4_r3",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "また明日話しましょう",
+        "rawText": "また明日\n話しましょう",
+        "rawCer": 0,
+        "rawMs": 78.2,
+        "prepText": "デ語しじまましじょう",
+        "prepCer": 0.7,
+        "prepMs": 168
+      },
+      {
+        "regionId": "p5_r1",
+        "orientation": "horizontal",
+        "dark": false,
+        "expected": "おはようございます。",
+        "rawText": "おはようございます。",
+        "rawCer": 0,
+        "rawMs": 68.2,
+        "prepText": "おはようございます。",
+        "prepCer": 0,
+        "prepMs": 99.2
+      },
+      {
+        "regionId": "p5_r2",
+        "orientation": "horizontal",
+        "dark": false,
+        "expected": "今日の会議は何時からですか。",
+        "rawText": "今日の会議は何時からですか。",
+        "rawCer": 0,
+        "rawMs": 122.8,
+        "prepText": "今日の会議は何時からですか。",
+        "prepCer": 0,
+        "prepMs": 196.8
+      },
+      {
+        "regionId": "p5_r3",
+        "orientation": "horizontal",
+        "dark": false,
+        "expected": "午後二時から始まります。",
+        "rawText": "午後二時から始まります。",
+        "rawCer": 0,
+        "rawMs": 124.3,
+        "prepText": "午後二時から始まります。",
+        "prepCer": 0,
+        "prepMs": 155.7
+      },
+      {
+        "regionId": "p6_r1",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "待ってくれ話がある",
+        "rawText": "待ってくれ\n話がある",
+        "rawCer": 0,
+        "rawMs": 102.8,
+        "prepText": "待ってくれ\n話がある",
+        "prepCer": 0,
+        "prepMs": 130.5
+      },
+      {
+        "regionId": "p6_r2",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "今は少し急いでいる",
+        "rawText": "今は少し\n急いでいる",
+        "rawCer": 0,
+        "rawMs": 73.5,
+        "prepText": "今は少し\n急いでいる",
+        "prepCer": 0,
+        "prepMs": 108.3
+      },
+      {
+        "regionId": "p6_r3",
+        "orientation": "vertical",
+        "dark": true,
+        "expected": "それでも言わないと",
+        "rawText": "『デー\nそれでも\n言わないと\nF k",
+        "rawCer": 0.5556,
+        "rawMs": 153.5,
+        "prepText": "それでも\n言わないと",
+        "prepCer": 0,
+        "prepMs": 96.2
+      },
+      {
+        "regionId": "p6_r4",
+        "orientation": "vertical",
+        "dark": false,
+        "expected": "図書館で待っている",
+        "rawText": "図書館で\n待っている",
+        "rawCer": 0,
+        "rawMs": 59.4,
+        "prepText": "図書館で\n待っている",
+        "prepCer": 0,
+        "prepMs": 88.2
+      },
+      {
+        "regionId": "p6_r5",
+        "orientation": "horizontal",
+        "dark": false,
+        "expected": "わかった、すぐに行くよ。",
+        "rawText": "わかった、すぐに行くよ。",
+        "rawCer": 0,
+        "rawMs": 85.8,
+        "prepText": "わかった、すぐに行くよ。",
+        "prepCer": 0,
+        "prepMs": 119.2
+      }
+    ]
+  },
+  "batching": [
+    {
+      "regionCount": 1,
+      "plannedSheetRequests": 1,
+      "totalJpegBytes": 5957,
+      "approxInputTokens": 452,
+      "approxTokensNote": "Approximate tile heuristic only; live Gemini usageMetadata is unverified.",
+      "sheets": [
+        {
+          "sheetIndex": 0,
+          "width": 190,
+          "height": 300,
+          "byteLength": 5957,
+          "regionCount": 1
+        }
+      ]
+    },
+    {
+      "regionCount": 4,
+      "plannedSheetRequests": 1,
+      "totalJpegBytes": 25265,
+      "approxInputTokens": 494,
+      "approxTokensNote": "Approximate tile heuristic only; live Gemini usageMetadata is unverified.",
+      "sheets": [
+        {
+          "sheetIndex": 0,
+          "width": 612,
+          "height": 606,
+          "byteLength": 25265,
+          "regionCount": 4
+        }
+      ]
+    },
+    {
+      "regionCount": 8,
+      "plannedSheetRequests": 2,
+      "totalJpegBytes": 53380,
+      "approxInputTokens": 988,
+      "approxTokensNote": "Approximate tile heuristic only; live Gemini usageMetadata is unverified.",
+      "sheets": [
+        {
+          "sheetIndex": 0,
+          "width": 612,
+          "height": 756,
+          "byteLength": 38801,
+          "regionCount": 6
+        },
+        {
+          "sheetIndex": 1,
+          "width": 410,
+          "height": 326,
+          "byteLength": 14579,
+          "regionCount": 2
+        }
+      ]
+    },
+    {
+      "regionCount": 14,
+      "plannedSheetRequests": 3,
+      "totalJpegBytes": 97726,
+      "approxInputTokens": 1510,
+      "approxTokensNote": "Approximate tile heuristic only; live Gemini usageMetadata is unverified.",
+      "sheets": [
+        {
+          "sheetIndex": 0,
+          "width": 612,
+          "height": 756,
+          "byteLength": 38801,
+          "regionCount": 6
+        },
+        {
+          "sheetIndex": 1,
+          "width": 605,
+          "height": 606,
+          "byteLength": 29814,
+          "regionCount": 4
+        },
+        {
+          "sheetIndex": 2,
+          "width": 632,
+          "height": 541,
+          "byteLength": 29111,
+          "regionCount": 4
+        }
+      ]
+    }
+  ],
+  "overlayPlacement": {
+    "totalLabels": 21,
+    "adjacentNonOverlapping": 21,
+    "panelFallback": 0,
+    "nonOverlapRate": 1
+  },
+  "peakNodeRssMB": 1319.2,
+  "liveGeminiVisionStatus": "unverified (requires user-owned API key and explicit authorization)"
+}

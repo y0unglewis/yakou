@@ -12,9 +12,13 @@
   - Clean-checkout CI fix (`1d955b8`: topological `--emitDeclarationOnly` in `scripts/run-workspaces.mjs`).
   - Manga OCR presets (`manga-vertical`, `manga-horizontal`, `small-text`, `white-on-dark`), 3×3 median denoise, integral-image adaptive thresholding, white quiet-zone padding, explicit retry preset cycling, raw-vs-edited text preservation, and expanded 32-sample synthetic benchmark (`85ca6f5`).
   - Contextual JA / ZH-Hans / ZH-Hant / ambiguous-Han language detection (`SessionLanguageTracker`), compact expandable `DictionaryResultView`, single missing-VI warning, hidden unsupported `Explain` button in Built-in mode, and live `japanese-vocabulary-database` audit (`5656a7a`).
-  - Extension-only `GeminiVisionOcrProvider` (BYOK, separate `externalImageConsent`, zero fabricated confidence scores, trusted-only `VISION_OCR_REGIONS` / `CANCEL_VISION_OCR` RPCs), numbered image batching (`image-batcher.ts`, RTL vertical reading order, zero truncation, partial-failure selective retry), Dexie v7 settings migration (`0ded2c3`), and `TextRegionDetector` / `ManualRegionDetector` contract preparing Phase 5.3.
+  - Extension-only `GeminiVisionOcrProvider` (BYOK, separate `externalImageConsent`, zero fabricated confidence scores, trusted-only `VISION_OCR_REGIONS` / `CANCEL_VISION_OCR` RPCs), numbered image batching (`image-batcher.ts`, RTL vertical reading order, zero truncation, partial-failure selective retry), Dexie v7 settings migration (`0ded2c3`), and `TextRegionDetector` / `ManualRegionDetector` contract.
+- **Phase 5.3 — Full-Page Manga OCR & Interactive Translation:**
+  - Vision correctness hardening (`f9445e3`): incomplete response handling with `missingRegionIds`, HTTP 429/quota early stop, cross-sheet duplicate `regionId`/`sheetIndex` validation, stable reading order, approximate Vision input-token estimates, stale translation clearing, and `userEdited` preservation.
+  - Pure Canvas local text-region detector (`canvas-region-detector.ts`: white & dark bubbles, vertical/horizontal, RTL ordering, sensitivity `low|medium|high`, `97.7%` F1 / `28.7 ms` on 21 synthetic regions) with manual resize/delete/reorder fallback.
+  - Multi-region Local/Vision/Hybrid recognition rendering ALL returned items mapped by `regionId` (`b1779a9`), interactive `Immersion`/`Bilingual`/`Translation` overlays in Manga Studio (`MangaWorkspace.tsx`), and on-demand Shadow DOM web overlay (`yakou-manga-overlay.content.tsx`) gated by trusted `PUSH_MANGA_OVERLAY_TO_TAB` + `expectedOrigin`.
+  - Full-page synthetic benchmark (`scripts/benchmark-manga-fullpage.mjs`, `tests/fixtures/ocr-benchmark/fullpage-benchmark.json`) and expanded Playwright E2E coverage. See [FULL_PAGE_OCR_DESIGN.md](FULL_PAGE_OCR_DESIGN.md).
 
 ## Planned
 
-- **Phase 5.3 — Full-Page Manga OCR & Overlays**: Local Canvas/OpenCV.js text-region detection (keeping `ManualRegionDetector` fallback), bubble-adjacent translation overlays, and region-level vocabulary mining. See [FULL_PAGE_OCR_DESIGN.md](FULL_PAGE_OCR_DESIGN.md).
 - **Phase 6 — Yakou Lexicon+**: Evaluated native APKG export (once a permissive-licensed, Anki-verified path is chosen) and optional AnkiConnect integration.

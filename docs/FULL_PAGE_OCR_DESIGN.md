@@ -1,6 +1,6 @@
-# Full-Page Manga OCR Design (Phase 5.3 Preparation)
+# Full-Page Manga OCR Design & Phase 5.3 Implementation
 
-Status: **Design & contract ready** (`TextRegionDetector` interface + `ManualRegionDetector` fallback implemented in `packages/ocr-engine/src/region-detector.ts`). Automatic speech-bubble detection and polished on-page translation overlays are **not** yet implemented and are reserved for Phase 5.3.
+Status: **Implemented in Phase 5.3** (`CanvasRegionDetector` in `packages/ocr-engine/src/canvas-region-detector.ts`, `computeAdjacentOverlayPlacements` in `packages/ocr-engine/src/overlay-layout.ts`, multi-region Manga Studio overlays in `apps/web/src/MangaWorkspace.tsx`, and on-demand Shadow DOM web overlay in `apps/extension/entrypoints/yakou-manga-overlay.content.tsx`). Manual crop (`ManualRegionDetector`) remains the permanent fallback.
 
 ## 1. Decoupled Detection Contract
 
@@ -9,32 +9,52 @@ Image / Visible Tab
    │
    ▼
 TextRegionDetector (swappable)
-   ├── ManualRegionDetector (current production default & permanent fallback)
-   ├── HeuristicRegionDetector (future candidate: lightweight Canvas/OpenCV.js contours)
-   └── OnnxBubbleDetector (future candidate: optional user-downloaded ONNX model)
+   ├── CanvasRegionDetector (Phase 5.3 default auto-detect — pure Canvas RGBA)
+   ├── ManualRegionDetector (permanent manual crop/resize/reorder fallback)
+   └── OnnxBubbleDetector (deferred — only if real-world manga demands heavier models)
    │
    ▼  TextRegionCandidate[] (x, y, width, height, orientationHint, source)
 Numbered Batcher (`planBatchedSheets` + `sortRegionsReadingOrder`)
    │
    ▼
 OcrProvider (`TesseractOcrProvider` local | `GeminiVisionOcrProvider` opt-in BYOK)
+   │
+   ▼
+Overlay Layout (`computeAdjacentOverlayPlacements` + `panel-fallback`)
 ```
 
 Detection is strictly decoupled from recognition so users can always inspect, resize, delete, reorder, or fall back to manual crops.
 
-## 2. Browser-Local Detection & Recognition Feasibility Evaluation
+## 2. Browser-Local Detection & Recognition Evaluation
 
 | Candidate | License | Approx. Size | Browser / MV3 Feasibility | Decision |
 | --- | --- | --- | --- | --- |
 | **Tesseract.js (`jpn` + `jpn_vert` `4.0.0_best_int`)** | Apache-2.0 / MIT | `15.14 MB` bundled | Works offline in MV3 with `'wasm-unsafe-eval'`; single worker `~110–250 MB` RSS | **Implemented (default local)** |
-| **Pure Canvas/JS connected-component bubble detector** | Yakou proprietary (inspired by Tamkun MIT) | `< 30 KB` | Fast, zero WASM overhead, deterministic; struggles on borderless/screentone SFX | **Recommended first step for Phase 5.3** |
-| **OpenCV.js (WASM build)** | Apache-2.0 | `~8–11 MB` raw (`~3 MB` gzip) | Heavy initial compile; useful only for adaptive contour bubble finding if Canvas heuristics fall short | Defer unless Canvas detector misses target recall |
-| **`manga-ocr` (Transformer ViT + BERT, ONNX/Transformers.js)** | Apache-2.0 | `~180–450 MB` quantized ONNX | Too large to bundle in an MV3 extension; high RAM on Android tablets; would require optional user-consented local model download + IndexedDB/OPFS cache | **Deferred — do not bundle** |
+| **Pure Canvas/JS connected-component bubble detector** | Yakou proprietary (inspired by Tamkun MIT) | `< 30 KB` | Fast (`28.7 ms` mean), zero WASM overhead, `97.7%` F1 on 21 synthetic bubbles; weaker on stylized SFX/screentones | **Implemented in Phase 5.3** |
+| **OpenCV.js (WASM build)** | Apache-2.0 | `~8–11 MB` raw (`~3 MB` gzip) | Heavy initial compile; unnecessary given pure Canvas detector F1 | **Not needed / deferred** |
+| **`manga-ocr` (Transformer ViT + BERT, ONNX/Transformers.js)** | Apache-2.0 | `~180–450 MB` quantized ONNX | Too large to bundle in an MV3 extension; high RAM on Android tablets | **Deferred — do not bundle** |
 | **Comic-Text-Detector (ONNX)** | GPL-3.0 upstream check needed | `~45–90 MB` | Verify upstream model license compatibility with proprietary Yakou before any adoption | **Do not integrate without legal review** |
 
-## 3. Planned Phase 5.3 On-Page Translation Overlays
+## 3. Phase 5.3 Full-Page Benchmark Results (`scripts/benchmark-manga-fullpage.mjs`)
 
-1. **Closed/open Shadow DOM overlay layer** positioned strictly over the user-activated manga image container (using DPR-normalized coordinates).
-2. **Bubble-adjacent non-overlapping placement** (concept adapted from Tamkun's `find_adjacent_slot`) so original Japanese text remains readable when hovered or toggled.
-3. **Interactive token mining:** clicking a translated bubble opens the compact Yakou `DictionaryResultView` with local furigana, Vietnamese/English meanings, Hán Việt, and quick-save to Lexicon/FSRS while preserving region provenance and optional `≤ 512 KB` cropped region image attachment.
-4. **Strict privacy guard:** automatic detection runs strictly **locally**; external Gemini Vision transmission still requires explicit per-session opt-in (`externalImageConsent`) and user-triggered action.
+6 original synthetic multi-bubble manga pages (**21 ground-truth regions**: white & dark bubbles, vertical RTL columns, horizontal narration/dialogue):
+
+| Metric | Result |
+| --- | --- |
+| Detection `low` | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `42.6 ms` |
+| Detection `medium` (default) | P `95.5%` / R `100.0%` / F1 `97.7%` / RTL order `89.3%` / `28.7 ms` |
+| Detection `high` | P `65.6%` / R `100.0%` / F1 `79.3%` / RTL order `85.7%` / `25.6 ms` |
+| OCR CER (`original` vs 2× preprocessed) | `6.71%` (`102.0 ms`) vs `8.00%` (`125.9 ms`) — **18/18 white bubbles `0.00%` raw** |
+| Dark bubbles (3 samples, uninverted → inverted) | `45.5% → 9.1%`, `40.0% → 0.0%`, `55.6% → 0.0%` |
+| Batch JPEG (`q=0.86`) — 1 / 4 / 8 / 14 regions | `1` sheet (`5.8 KB`, ~`452` tok) / `1` (`24.7 KB`, ~`494`) / `2` (`52.1 KB`, ~`988`) / `3` (`95.4 KB`, ~`1510`) |
+| Overlay placement non-overlap | `21 / 21` adjacent non-overlapping (`100.0%`), `0` `panel-fallback` |
+| Peak Node RSS (6 pages + 2 workers held in memory) | `1319.2 MB` (benchmark-only; runtime keeps 1 worker + 1 active page) |
+
+> Live Gemini Vision API latency, accuracy, and token usage remain **unverified** (requires a user-owned API key and explicit authorization). Token figures above are approximate tile heuristics only.
+
+## 4. Phase 5.3 On-Page Translation Overlays (Implemented)
+
+1. **Open Shadow DOM overlay layer** (`yakou-manga-overlay.content.tsx`, `registration: 'runtime'`, `matches: []`) injected strictly on user request via trusted `PUSH_MANGA_OVERLAY_TO_TAB` with `expectedOrigin` verification.
+2. **Bubble-adjacent non-overlapping placement** (`computeAdjacentOverlayPlacements`) with `Immersion`, `Bilingual`, and `Translation` modes, hide/show all, per-region reveal original, and automatic `panel-fallback`.
+3. **Interactive token mining:** clicking any Japanese text opens compact Yakou `DictionaryResultView` with local furigana, Vietnamese/English meanings, Hán Việt, and quick-save to Lexicon/FSRS while preserving region provenance and optional `≤ 512 KB` cropped region image attachment.
+4. **Stale overlay cleanup & privacy:** removes overlay on `pagehide`, `popstate`, `hashchange`, or Escape. Automatic detection runs strictly **locally**; external Gemini Vision transmission still requires explicit `externalImageConsent` and user-triggered action.

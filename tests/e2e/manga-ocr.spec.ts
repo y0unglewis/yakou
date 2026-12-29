@@ -219,8 +219,113 @@ test('Extension MV3 rejects untrusted screenshot OCR RPCs and ships CSP wasm-uns
     await expect(optionsPage.getByTestId('ext-ocr-text-output')).toHaveValue(/今日|静か|夜/, {
       timeout: 60_000,
     });
+
+    // Security test: PUSH_MANGA_OVERLAY_TO_TAB targeting a non-matching origin must be rejected
+    const overlayBlocked = await optionsPage.evaluate(async () => {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find((t) => typeof t.id === 'number');
+      return chrome.runtime.sendMessage({
+        type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+        tabId: tab?.id ?? 999999,
+        expectedOrigin: 'https://mismatch.example',
+        mode: 'bilingual',
+        items: [
+          {
+            regionId: 'r1',
+            x: 10,
+            y: 10,
+            width: 120,
+            height: 80,
+            japanese: '静かな夜',
+            translationVi: 'Đêm yên tĩnh',
+          },
+        ],
+      });
+    });
+    expect(overlayBlocked.ok).toBe(false);
   } finally {
     await ctx.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('Manga Studio Phase 5.3 auto-detects multiple bubbles, runs batch OCR & toggles overlays', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const srv = await startStaticServer(WEB_DIST);
+
+  try {
+    await page.goto(srv.url);
+    await page.getByTestId('nav-manga').click();
+    await expect(page.getByTestId('manga-workspace')).toBeVisible();
+
+    // Synthesize a clean 2-bubble horizontal manga page PNG inside Chromium Canvas
+    const twoBubblePng = await page.evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 760;
+      c.height = 420;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#eceae4';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const bubbles = [
+        { x: 400, y: 40, w: 310, h: 120, text: '静かな夜' },
+        { x: 50, y: 240, w: 310, h: 120, text: '図書館で本' },
+      ];
+      for (const b of bubbles) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#1f2937';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(b.x, b.y, b.w, b.h, 18);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#111111';
+        ctx.font = 'bold 34px "Meiryo", "Yu Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(b.text, b.x + b.w / 2, b.y + b.h / 2);
+      }
+      const dataUrl = c.toDataURL('image/png');
+      return dataUrl.split(',')[1]!;
+    });
+
+    const tmpPng = path.join(os.tmpdir(), `yakou-2bubble-${Date.now()}.png`);
+    fs.writeFileSync(tmpPng, Buffer.from(twoBubblePng, 'base64'));
+    try {
+      await page.getByTestId('manga-file-input').setInputFiles(tmpPng);
+      await page.getByTestId('manga-auto-detect-btn').click();
+
+      const boxes = page.getByTestId('manga-region-box');
+      await expect.poll(async () => boxes.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+
+      // Run multi-region local OCR
+      await page.getByTestId('manga-run-all-ocr-btn').click();
+      const overlayCards = page.getByTestId('manga-overlay-card');
+      await expect.poll(async () => overlayCards.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+
+      // Switch overlay modes (bilingual -> translation -> immersion)
+      await page.getByTestId('manga-overlay-mode-select').selectOption('bilingual');
+      await expect(overlayCards.first()).toBeVisible();
+      await page.getByTestId('manga-overlay-mode-select').selectOption('translation');
+      await expect(overlayCards.first()).toBeVisible();
+      await page.getByTestId('manga-overlay-mode-select').selectOption('immersion');
+      await expect(overlayCards.first()).toBeVisible();
+
+      // Hide and re-show overlays
+      await page.getByTestId('manga-toggle-overlays-btn').click();
+      await expect(overlayCards).toHaveCount(0);
+      await page.getByTestId('manga-toggle-overlays-btn').click();
+      await expect.poll(async () => overlayCards.count()).toBeGreaterThanOrEqual(1);
+
+      // Clicking Japanese text on overlay triggers dictionary lookup
+      await overlayCards.first().locator('button.yk-jp-serif').click();
+      await expect(page.locator('.yk-entry-card').first()).toBeVisible();
+    } finally {
+      if (fs.existsSync(tmpPng)) fs.unlinkSync(tmpPng);
+    }
+  } finally {
+    await srv.close();
   }
 });
