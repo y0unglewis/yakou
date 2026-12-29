@@ -471,6 +471,247 @@ export function resolvePrimaryModel(
 }
 
 /**
+ * Explicitly shrinks a temporary Canvas / OffscreenCanvas to release GPU/CPU backing memory.
+ */
+export function releaseCanvas(canvas: HTMLCanvasElement | OffscreenCanvas): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/**
+ * Transforms a normalized [0..1] rectangle by a clockwise 0/90/180/270 degree rotation.
+ */
+export function rotateNormalizedRect(
+  rect: { nx: number; ny: number; nw: number; nh: number },
+  deltaClockwiseDeg: 0 | 90 | 180 | 270,
+): { nx: number; ny: number; nw: number; nh: number } {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  if (deltaClockwiseDeg === 0) return { ...rect };
+  if (deltaClockwiseDeg === 90) {
+    return {
+      nx: clamp01(1 - (rect.ny + rect.nh)),
+      ny: clamp01(rect.nx),
+      nw: clamp01(rect.nh),
+      nh: clamp01(rect.nw),
+    };
+  }
+  if (deltaClockwiseDeg === 180) {
+    return {
+      nx: clamp01(1 - (rect.nx + rect.nw)),
+      ny: clamp01(1 - (rect.ny + rect.nh)),
+      nw: clamp01(rect.nw),
+      nh: clamp01(rect.nh),
+    };
+  }
+  return {
+    nx: clamp01(rect.ny),
+    ny: clamp01(1 - (rect.nx + rect.nw)),
+    nw: clamp01(rect.nh),
+    nh: clamp01(rect.nw),
+  };
+}
+
+/**
+ * Renders a rotated display preview Blob without mutating the original source image.
+ */
+export async function renderRotatedPreviewBlob(
+  sourceBlob: Blob,
+  rotation: 0 | 90 | 180 | 270,
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const bitmap = await createImageBitmap(sourceBlob);
+  let canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+  try {
+    const isRot90 = rotation === 90 || rotation === 270;
+    const outW = isRot90 ? bitmap.height : bitmap.width;
+    const outH = isRot90 ? bitmap.width : bitmap.height;
+    if (rotation === 0) {
+      return { blob: sourceBlob, width: bitmap.width, height: bitmap.height };
+    }
+    canvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(outW, outH)
+        : Object.assign(document.createElement('canvas'), { width: outW, height: outH });
+    const ctx = canvas.getContext('2d') as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!ctx) throw new Error('Unable to acquire 2D canvas context for rotation.');
+    ctx.save();
+    ctx.translate(outW / 2, outH / 2);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+    ctx.restore();
+    const outBlob =
+      'convertToBlob' in canvas
+        ? await canvas.convertToBlob({ type: 'image/png' })
+        : await new Promise<Blob>((resolve, reject) => {
+            (canvas as HTMLCanvasElement).toBlob(
+              (b) => (b ? resolve(b) : reject(new Error('Failed to encode rotated preview PNG.'))),
+              'image/png',
+            );
+          });
+    return { blob: outBlob, width: outW, height: outH };
+  } finally {
+    if (canvas) releaseCanvas(canvas);
+    bitmap.close();
+  }
+}
+
+/**
+ * Decodes a source Blob once into an ImageBitmap so callers can crop/preprocess multiple
+ * regions without repeatedly decoding the full page. Caller MUST close() the bitmap in finally.
+ */
+export async function createDecodedOcrBitmap(blob: Blob): Promise<ImageBitmap> {
+  return createImageBitmap(blob);
+}
+
+/**
+ * Extracts and preprocesses a single normalized region directly from an already-decoded
+ * ImageBitmap (zero full-page re-decode, zero full-page rotated intermediate canvas).
+ * Automatically inverts dark bubbles only when `autoInvertDarkBubble` is enabled.
+ */
+export async function extractAndPreprocessRegionFromBitmap(
+  bitmap: ImageBitmap,
+  regionNorm: { nx: number; ny: number; nw: number; nh: number } | null,
+  config: OcrPreprocessConfig,
+  options?: {
+    autoInvertDarkBubble?: boolean;
+    knownPolarity?: 'dark-on-light' | 'light-on-dark';
+  },
+): Promise<{
+  blob: Blob;
+  rawCropBlob: Blob;
+  width: number;
+  height: number;
+  rawImageForHeuristic: RawRgbaImage;
+  autoInverted: boolean;
+}> {
+  let rawCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+  let outCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+  try {
+    const srcW = bitmap.width;
+    const srcH = bitmap.height;
+    const sx = regionNorm ? Math.max(0, Math.floor(regionNorm.nx * srcW)) : 0;
+    const sy = regionNorm ? Math.max(0, Math.floor(regionNorm.ny * srcH)) : 0;
+    const sw = regionNorm ? Math.max(1, Math.min(srcW - sx, Math.ceil(regionNorm.nw * srcW))) : srcW;
+    const sh = regionNorm ? Math.max(1, Math.min(srcH - sy, Math.ceil(regionNorm.nh * srcH))) : srcH;
+
+    // 1. Raw unpadded crop (for heuristic orientation check, optional attachment, and dark detection)
+    rawCanvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(sw, sh)
+        : Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+    const rctx = rawCanvas.getContext('2d', { willReadFrequently: true }) as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!rctx) throw new Error('Unable to acquire 2D canvas context for crop.');
+    rctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    const rawImg = rctx.getImageData(0, 0, sw, sh);
+    const rawImageForHeuristic: RawRgbaImage = {
+      data: new Uint8ClampedArray(rawImg.data),
+      width: sw,
+      height: sh,
+    };
+    const rawCropBlob =
+      'convertToBlob' in rawCanvas
+        ? await rawCanvas.convertToBlob({ type: 'image/png' })
+        : await new Promise<Blob>((resolve, reject) => {
+            (rawCanvas as HTMLCanvasElement).toBlob(
+              (b) => (b ? resolve(b) : reject(new Error('Failed to encode raw crop PNG.'))),
+              'image/png',
+            );
+          });
+
+    // 2. Dark bubble auto-inversion (only when explicitly enabled on non-inverted preset)
+    const detectedDark =
+      options?.knownPolarity === 'light-on-dark' || isPredominantlyDarkBackground(rawImageForHeuristic);
+    const autoInverted = Boolean(options?.autoInvertDarkBubble && !config.invert && detectedDark);
+    const effConfig: OcrPreprocessConfig = autoInverted
+      ? {
+          ...config,
+          grayscale: true,
+          contrast: Math.max(1.25, config.contrast),
+          invert: true,
+          padding: Math.max(16, config.padding ?? 0),
+        }
+      : config;
+
+    // 3. Scaled + padded + preprocessed OCR crop (directly from bitmap region)
+    const safeScale = clampUpscaleFactor(sw, sh, effConfig.upscale);
+    const contentW = Math.max(1, Math.round(sw * safeScale));
+    const contentH = Math.max(1, Math.round(sh * safeScale));
+    const pad = Math.max(0, Math.min(48, Math.round(effConfig.padding ?? 0)));
+    const outW = contentW + pad * 2;
+    const outH = contentH + pad * 2;
+
+    outCanvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(outW, outH)
+        : Object.assign(document.createElement('canvas'), { width: outW, height: outH });
+    const octx = outCanvas.getContext('2d', { willReadFrequently: true }) as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!octx) throw new Error('Unable to acquire 2D canvas context for OCR preprocessing.');
+
+    // Match quiet-zone fill to source polarity before inversion so border never creates dark frame artifacts
+    octx.fillStyle = autoInverted || (!effConfig.invert && detectedDark) ? '#111827' : '#FFFFFF';
+    octx.fillRect(0, 0, outW, outH);
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(bitmap, sx, sy, sw, sh, pad, pad, contentW, contentH);
+
+    const imgData = octx.getImageData(0, 0, outW, outH);
+    const processed = preprocessRgbaPixels(
+      { data: imgData.data, width: outW, height: outH },
+      effConfig,
+    );
+    if (pad > 0) {
+      for (let y = 0; y < outH; y += 1) {
+        const isYPad = y < pad || y >= outH - pad;
+        for (let x = 0; x < outW; x += 1) {
+          if (isYPad || x < pad || x >= outW - pad) {
+            const idx = (y * outW + x) * 4;
+            processed.data[idx] = 255;
+            processed.data[idx + 1] = 255;
+            processed.data[idx + 2] = 255;
+            processed.data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+
+    octx.putImageData(
+      new ImageData(new Uint8ClampedArray(processed.data), processed.width, processed.height),
+      0,
+      0,
+    );
+    const outBlob =
+      'convertToBlob' in outCanvas
+        ? await outCanvas.convertToBlob({ type: 'image/png' })
+        : await new Promise<Blob>((resolve, reject) => {
+            (outCanvas as HTMLCanvasElement).toBlob(
+              (b) => (b ? resolve(b) : reject(new Error('Failed to encode OCR PNG.'))),
+              'image/png',
+            );
+          });
+
+    return {
+      blob: outBlob,
+      rawCropBlob,
+      width: outW,
+      height: outH,
+      rawImageForHeuristic,
+      autoInverted,
+    };
+  } finally {
+    if (rawCanvas) releaseCanvas(rawCanvas);
+    if (outCanvas) releaseCanvas(outCanvas);
+  }
+}
+
+/**
  * Browser helper: applies rotation, bounded upscale, and pixel preprocessing via Canvas/OffscreenCanvas.
  * Preserves the original source image unmodified.
  */
@@ -479,6 +720,7 @@ export async function preprocessImageBlobToPngBlob(
   config: OcrPreprocessConfig,
 ): Promise<{ blob: Blob; width: number; height: number; imageData: RawRgbaImage }> {
   const bitmap = await createImageBitmap(blob);
+  let canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
   try {
     const isRotated90 = config.rotation === 90 || config.rotation === 270;
     const baseW = isRotated90 ? bitmap.height : bitmap.width;
@@ -490,7 +732,7 @@ export async function preprocessImageBlobToPngBlob(
     const outW = contentW + pad * 2;
     const outH = contentH + pad * 2;
 
-    const canvas: HTMLCanvasElement | OffscreenCanvas =
+    canvas =
       typeof OffscreenCanvas !== 'undefined'
         ? new OffscreenCanvas(outW, outH)
         : Object.assign(document.createElement('canvas'), { width: outW, height: outH });
@@ -547,7 +789,7 @@ export async function preprocessImageBlobToPngBlob(
       outBlob = await canvas.convertToBlob({ type: 'image/png' });
     } else {
       outBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
+        (canvas as HTMLCanvasElement).toBlob(
           (result) => (result ? resolve(result) : reject(new Error('Failed to encode OCR PNG.'))),
           'image/png',
         );
@@ -556,6 +798,7 @@ export async function preprocessImageBlobToPngBlob(
 
     return { blob: outBlob, width: outW, height: outH, imageData: processed };
   } finally {
+    if (canvas) releaseCanvas(canvas);
     bitmap.close();
   }
 }
@@ -565,11 +808,12 @@ export async function preprocessImageBlobToPngBlob(
  */
 export async function decodeBlobToRawRgba(blob: Blob): Promise<RawRgbaImage> {
   const bitmap = await createImageBitmap(blob);
+  let canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
   try {
     const scale = clampUpscaleFactor(bitmap.width, bitmap.height, 1);
     const w = Math.max(1, Math.round(bitmap.width * scale));
     const h = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas: HTMLCanvasElement | OffscreenCanvas =
+    canvas =
       typeof OffscreenCanvas !== 'undefined'
         ? new OffscreenCanvas(w, h)
         : Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -582,6 +826,7 @@ export async function decodeBlobToRawRgba(blob: Blob): Promise<RawRgbaImage> {
     const imgData = ctx.getImageData(0, 0, w, h);
     return { data: new Uint8ClampedArray(imgData.data), width: w, height: h };
   } finally {
+    if (canvas) releaseCanvas(canvas);
     bitmap.close();
   }
 }

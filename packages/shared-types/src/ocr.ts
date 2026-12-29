@@ -87,6 +87,31 @@ export const OcrCropRectSchema = z.object({
 });
 export type OcrCropRect = z.infer<typeof OcrCropRectSchema>;
 
+export const OcrAnchorImageSchema = z.object({
+  src: z.string().max(2048),
+  naturalWidth: z.number().int().min(0),
+  naturalHeight: z.number().int().min(0),
+  rectDocX: z.number(),
+  rectDocY: z.number(),
+  rectWidth: z.number().min(1),
+  rectHeight: z.number().min(1),
+});
+export type OcrAnchorImage = z.infer<typeof OcrAnchorImageSchema>;
+
+export const OcrCaptureGeometrySchema = z.object({
+  documentId: z.string().min(8).max(128),
+  captureId: z.string().min(8).max(128),
+  captureUrl: z.string().min(1).max(2048),
+  scrollX: z.number(),
+  scrollY: z.number(),
+  viewportWidth: z.number().min(1),
+  viewportHeight: z.number().min(1),
+  devicePixelRatio: z.number().min(0.25).max(10),
+  visualZoom: z.number().min(0.1).max(10),
+  anchorImage: OcrAnchorImageSchema.optional(),
+});
+export type OcrCaptureGeometry = z.infer<typeof OcrCaptureGeometrySchema>;
+
 export const OcrDetectedLanguageSchema = z.enum([
   'ja',
   'zh-Hans',

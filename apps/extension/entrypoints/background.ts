@@ -4,6 +4,7 @@ import {
   executeBatchedVisionOcr,
   GeminiVisionOcrProvider,
   mapViewportRectToBitmap,
+  releaseCanvas,
   validateVisionRequestSheets,
 } from '@yakou/ocr-engine';
 import {
@@ -12,6 +13,7 @@ import {
   TRUSTED_ONLY_MESSAGE_TYPES,
   validateExtensionRuntimeSender,
   validateTrustedExtensionSender,
+  type OcrCaptureGeometry,
   type RuntimeMessage,
   type RuntimeResponse,
   type TranslationResult,
@@ -69,6 +71,7 @@ interface PendingOcrCropPayload {
   sourceTabId?: number;
   sourceOrigin?: string;
   cropRect?: Parameters<typeof mapViewportRectToBitmap>[0];
+  captureGeometry?: OcrCaptureGeometry;
 }
 
 function generateCaptureToken(): string {
@@ -111,13 +114,14 @@ async function cropCapturedTabImage(
   const fetched = await fetch(fullDataUrl);
   const fullBlob = await fetched.blob();
   const bitmap = await createImageBitmap(fullBlob);
+  let canvas: OffscreenCanvas | null = null;
   try {
     const px = mapViewportRectToBitmap(rect, bitmap.width, bitmap.height);
     const maxEdge = 2400;
     const scale = Math.min(1, maxEdge / Math.max(px.width, px.height));
     const outW = Math.max(1, Math.round(px.width * scale));
     const outH = Math.max(1, Math.round(px.height * scale));
-    const canvas = new OffscreenCanvas(outW, outH);
+    canvas = new OffscreenCanvas(outW, outH);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Unable to initialize OffscreenCanvas for screenshot crop.');
     ctx.drawImage(bitmap, px.x, px.y, px.width, px.height, 0, 0, outW, outH);
@@ -134,7 +138,8 @@ async function cropCapturedTabImage(
     const dataUrl = await blobToDataUrl(cropBlob);
     return { dataUrl, mimeType, width: outW, height: outH, byteLength: cropBlob.size };
   } finally {
-    // Discard full bitmap immediately after cropping
+    // Discard full bitmap and OffscreenCanvas backing store immediately after cropping
+    if (canvas) releaseCanvas(canvas);
     bitmap.close();
   }
 }
@@ -653,7 +658,7 @@ export default defineBackground(() => {
           !currentTab ||
           currentTab.id !== armed.tabId ||
           !isCapturableWebUrl(currentTab.url) ||
-          new URL(currentTab.url!).origin !== new URL(armed.url).origin
+          currentTab.url !== armed.url
         ) {
           return {
             ok: false,
@@ -684,6 +689,7 @@ export default defineBackground(() => {
           sourceTabId: armed.tabId,
           sourceOrigin: new URL(armed.url).origin,
           cropRect: msg.rect,
+          ...(msg.captureGeometry ? { captureGeometry: msg.captureGeometry } : {}),
         };
         await chrome.storage.session.set({ [PENDING_OCR_CROP_SESSION_KEY]: payload });
         const ocrUrl = chrome.runtime.getURL('options.html#ocr');
@@ -826,7 +832,7 @@ export default defineBackground(() => {
         return { ok: true, data: { cancelled: false } };
       }
 
-      // --- Phase 5.3 On-page manga translation overlay RPCs ---
+      // --- Phase 5.3 / 5.3.1 On-page manga translation overlay RPCs ---
       case 'PUSH_MANGA_OVERLAY_TO_TAB': {
         let targetTab: chrome.tabs.Tab;
         try {
@@ -837,20 +843,54 @@ export default defineBackground(() => {
         if (
           !targetTab.id ||
           !isCapturableWebUrl(targetTab.url) ||
-          new URL(targetTab.url!).origin !== msg.expectedOrigin
+          new URL(targetTab.url!).origin !== msg.expectedOrigin ||
+          targetTab.url !== msg.expectedUrl
         ) {
           return {
             ok: false,
             code: 'TAB_CHANGED',
-            error: 'Tab gốc đã chuyển sang trang khác. Đã hủy hiển thị overlay.',
+            error: 'Tab gốc đã chuyển sang trang khác (cùng hoặc khác tên miền). Vui lòng chụp lại vùng ảnh.',
+          };
+        }
+        // Verify per-load document identity inside the tab's isolated world before injecting overlay
+        const docCheck = await chrome.scripting.executeScript({
+          target: { tabId: targetTab.id },
+          func: (expectedDocId: string, expectedUrl: string) => {
+            const g = globalThis as unknown as { __yakouDocInstanceId?: string };
+            return (
+              g.__yakouDocInstanceId === expectedDocId &&
+              window.location.href === expectedUrl
+            );
+          },
+          args: [msg.expectedDocumentId, msg.expectedUrl],
+        });
+        if (docCheck[0]?.result !== true) {
+          return {
+            ok: false,
+            code: 'DOCUMENT_CHANGED',
+            error: 'Trang gốc đã tải lại hoặc điều hướng sang tài liệu khác. Vui lòng chụp lại vùng ảnh.',
           };
         }
         await chrome.scripting.executeScript({
           target: { tabId: targetTab.id },
-          func: (p: { mode: string; items: unknown[] }) => {
+          func: (p: {
+            mode: string;
+            expectedUrl: string;
+            expectedDocumentId: string;
+            captureGeometry: unknown;
+            items: unknown[];
+          }) => {
             (globalThis as unknown as { __yakouMangaOverlayPayload?: unknown }).__yakouMangaOverlayPayload = p;
           },
-          args: [{ mode: msg.mode, items: msg.items }],
+          args: [
+            {
+              mode: msg.mode,
+              expectedUrl: msg.expectedUrl,
+              expectedDocumentId: msg.expectedDocumentId,
+              captureGeometry: msg.captureGeometry,
+              items: msg.items,
+            },
+          ],
         });
         await chrome.scripting.executeScript({
           target: { tabId: targetTab.id },

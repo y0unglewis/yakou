@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeAdjacentOverlayPlacements,
+  detectTextRegionsDetailedFromRgba,
   detectTextRegionsFromRgba,
   type RawRgbaImage,
 } from '@yakou/ocr-engine';
@@ -104,5 +105,28 @@ describe('CanvasRegionDetector (local connected-component detection)', () => {
     );
     expect(placements[0]!.placement).toBe('panel-fallback');
     expect(placements[0]!.overlapsRegion).toBe(true);
+  });
+
+  it('reports truncation metadata and polarity when maxRegions limit is hit', () => {
+    const img = makeSyntheticPage(720, 320, [250, 250, 250], (setPx) => {
+      // Two white-bubble vertical columns
+      for (let i = 0; i < 3; i += 1) drawRect(setPx, 580, 40 + i * 32, 20, 20, [15, 15, 15]);
+      for (let i = 0; i < 3; i += 1) drawRect(setPx, 360, 40 + i * 32, 20, 20, [15, 15, 15]);
+      // One dark bubble on the left
+      drawRect(setPx, 40, 40, 210, 140, [18, 22, 30]);
+      for (let i = 0; i < 3; i += 1) drawRect(setPx, 68 + i * 40, 88, 20, 22, [245, 245, 245]);
+    });
+
+    const full = detectTextRegionsDetailedFromRgba(img, { sensitivity: 'medium', maxRegions: 24 });
+    expect(full.truncated).toBe(false);
+    expect(full.omittedCount).toBe(0);
+    expect(full.regions.some((r) => r.polarity === 'light-on-dark')).toBe(true);
+    expect(full.regions.some((r) => r.polarity === 'dark-on-light')).toBe(true);
+
+    const capped = detectTextRegionsDetailedFromRgba(img, { sensitivity: 'medium', maxRegions: 2 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.returnedCount).toBe(2);
+    expect(capped.totalDetectedCount).toBeGreaterThanOrEqual(3);
+    expect(capped.omittedCount).toBe(capped.totalDetectedCount - 2);
   });
 });

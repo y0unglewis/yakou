@@ -12,7 +12,7 @@
 
 import type { OcrOrientation } from '@yakou/shared-types';
 import { sortRegionsReadingOrder } from './image-batcher.js';
-import { decodeBlobToRawRgba, type RawRgbaImage } from './preprocess.js';
+import { releaseCanvas, type RawRgbaImage } from './preprocess.js';
 import type {
   TextRegionCandidate,
   TextRegionDetector,
@@ -289,16 +289,39 @@ function mergeGlyphBoxes(glyphs: RawBox[], w: number, h: number, scale: number):
   return clusters;
 }
 
+export interface CanvasDetectionReport {
+  regions: TextRegionCandidate[];
+  totalDetectedCount: number;
+  returnedCount: number;
+  maxRegions: number;
+  truncated: boolean;
+  omittedCount: number;
+  elapsedMs: number;
+  imageWidth: number;
+  imageHeight: number;
+}
+
 /**
- * Pure synchronous text-region detection on RGBA pixel data.
+ * Pure synchronous text-region detection on RGBA pixel data with explicit truncation metadata.
  */
-export function detectTextRegionsFromRgba(
+export function detectTextRegionsDetailedFromRgba(
   src: RawRgbaImage,
   options?: CanvasDetectionOptions,
-): TextRegionCandidate[] {
-  if (src.width < 32 || src.height < 32) return [];
+): Omit<CanvasDetectionReport, 'elapsedMs'> {
+  const maxRegions = Math.max(1, options?.maxRegions ?? 24);
+  if (src.width < 32 || src.height < 32) {
+    return {
+      regions: [],
+      totalDetectedCount: 0,
+      returnedCount: 0,
+      maxRegions,
+      truncated: false,
+      omittedCount: 0,
+      imageWidth: src.width,
+      imageHeight: src.height,
+    };
+  }
   const sensitivity = options?.sensitivity ?? 'medium';
-  const maxRegions = options?.maxRegions ?? 24;
   const maxWorkDim = options?.maxWorkDim ?? 896;
   const padPx = options?.padPx ?? 6;
   const params = SENSITIVITY_PARAMS[sensitivity];
@@ -370,8 +393,12 @@ export function detectTextRegionsFromRgba(
     if (!isDup) deduped.push(cand);
   }
 
+  const totalDetectedCount = deduped.length;
+  const kept = deduped.slice(0, maxRegions);
+  const omittedCount = Math.max(0, totalDetectedCount - kept.length);
+
   // Map back to original image pixel coordinates with quiet-zone padding
-  const mapped = deduped.slice(0, maxRegions).map((b, idx) => {
+  const mapped = kept.map((b, idx) => {
     const x1 = Math.max(0, Math.floor(b.x1 / scale) - padPx);
     const y1 = Math.max(0, Math.floor(b.y1 / scale) - padPx);
     const x2 = Math.min(src.width, Math.ceil(b.x2 / scale) + padPx);
@@ -388,6 +415,9 @@ export function detectTextRegionsFromRgba(
       width,
       height,
       orientationHint,
+      polarity: (b.polarity === 1 ? 'light-on-dark' : 'dark-on-light') as
+        | 'dark-on-light'
+        | 'light-on-dark',
       source: 'heuristic' as const,
       score: Math.min(1, b.count / 12),
     };
@@ -395,7 +425,27 @@ export function detectTextRegionsFromRgba(
 
   // Sort in Japanese manga right-to-left reading order
   const ordered = sortRegionsReadingOrder(mapped, 'rtl-vertical');
-  return ordered.map((r, i) => ({ ...r, regionId: `auto_${i + 1}` }));
+  const regions = ordered.map((r, i) => ({ ...r, regionId: `auto_${i + 1}` }));
+  return {
+    regions,
+    totalDetectedCount,
+    returnedCount: regions.length,
+    maxRegions,
+    truncated: omittedCount > 0,
+    omittedCount,
+    imageWidth: src.width,
+    imageHeight: src.height,
+  };
+}
+
+/**
+ * Pure synchronous text-region detection on RGBA pixel data.
+ */
+export function detectTextRegionsFromRgba(
+  src: RawRgbaImage,
+  options?: CanvasDetectionOptions,
+): TextRegionCandidate[] {
+  return detectTextRegionsDetailedFromRgba(src, options).regions;
 }
 
 export class CanvasRegionDetector implements TextRegionDetector {
@@ -425,17 +475,69 @@ export class CanvasRegionDetector implements TextRegionDetector {
   }
 }
 
+/**
+ * Runs text-region detection directly on an already-decoded ImageBitmap (zero re-decode)
+ * and releases temporary canvas backing store immediately.
+ */
+export function detectTextRegionsFromBitmap(
+  bitmap: ImageBitmap,
+  options?: CanvasDetectionOptions,
+): CanvasDetectionReport {
+  const t0 = performance.now();
+  const maxWorkDim = options?.maxWorkDim ?? 896;
+  const maxDim = Math.max(bitmap.width, bitmap.height);
+  const scale = maxDim > maxWorkDim ? maxWorkDim / maxDim : 1;
+  const workW = Math.max(1, Math.round(bitmap.width * scale));
+  const workH = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas: HTMLCanvasElement | OffscreenCanvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(workW, workH)
+      : Object.assign(document.createElement('canvas'), { width: workW, height: workH });
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!ctx) throw new Error('Unable to acquire 2D canvas context for region detection.');
+    ctx.drawImage(bitmap, 0, 0, workW, workH);
+    const imgData = ctx.getImageData(0, 0, workW, workH);
+    const scaled = detectTextRegionsDetailedFromRgba(
+      { data: imgData.data, width: workW, height: workH },
+      { ...options, maxWorkDim: Math.max(workW, workH) + 1 },
+    );
+    const regions = scaled.regions.map((r) => {
+      const x = Math.max(0, Math.floor(r.x / scale));
+      const y = Math.max(0, Math.floor(r.y / scale));
+      const x2 = Math.min(bitmap.width, Math.ceil((r.x + r.width) / scale));
+      const y2 = Math.min(bitmap.height, Math.ceil((r.y + r.height) / scale));
+      return {
+        ...r,
+        x,
+        y,
+        width: Math.max(1, x2 - x),
+        height: Math.max(1, y2 - y),
+      };
+    });
+    return {
+      ...scaled,
+      regions,
+      imageWidth: bitmap.width,
+      imageHeight: bitmap.height,
+      elapsedMs: performance.now() - t0,
+    };
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
 export async function detectTextRegionsFromBlob(
   blob: Blob,
   options?: CanvasDetectionOptions,
-): Promise<{ regions: TextRegionCandidate[]; elapsedMs: number; imageWidth: number; imageHeight: number }> {
-  const t0 = performance.now();
-  const rgba = await decodeBlobToRawRgba(blob);
-  const regions = detectTextRegionsFromRgba(rgba, options);
-  return {
-    regions,
-    elapsedMs: performance.now() - t0,
-    imageWidth: rgba.width,
-    imageHeight: rgba.height,
-  };
+): Promise<CanvasDetectionReport> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    return detectTextRegionsFromBitmap(bitmap, options);
+  } finally {
+    bitmap.close();
+  }
 }

@@ -7,6 +7,8 @@ import {
   type VisionOcrRequestSheet,
 } from '@yakou/shared-types';
 import {
+  buildVisionRetryFingerprint,
+  computePendingRetryRegionIds,
   estimateVisionSheetInputTokens,
   executeBatchedVisionOcr,
   GeminiVisionOcrProvider,
@@ -287,6 +289,112 @@ describe('Numbered image batching & RTL reading order', () => {
     });
     expect(small).toBeGreaterThan(258);
     expect(large).toBeGreaterThan(small * 2);
+  });
+
+  it('rebuilds selective retry list with ONLY missing region IDs (excluding succeeded & edited)', () => {
+    const sheets: VisionOcrRequestSheet[] = [
+      { ...SAMPLE_SHEET, sheetIndex: 0, regionIds: ['r1', 'r2', 'r3'] },
+      { ...SAMPLE_SHEET, sheetIndex: 1, regionIds: ['r4', 'r5'] },
+    ];
+    const retryIds = computePendingRetryRegionIds(
+      sheets,
+      {
+        succeededItems: [
+          { regionId: 'r1', transcription: '一', orientation: 'vertical', language: 'ja', uncertain: false },
+          { regionId: 'r3', transcription: '三', orientation: 'vertical', language: 'ja', uncertain: false },
+        ],
+        incompleteSheetIndices: [0],
+        failedSheetIndices: [1],
+        unsentSheetIndices: [],
+      },
+      new Set(['r5']), // user edited r5 manually -> must NOT resend
+    );
+    expect(retryIds).toEqual(['r2', 'r4']);
+  });
+
+  it('invalidates retry fingerprint on image, crop, orientation, rotation, or operation changes', () => {
+    const base = {
+      sourceRevision: 1,
+      rotation: 0,
+      operation: 'transcribe-and-translate',
+      regions: [{ id: 'r1', nx: 0.1, ny: 0.2, nw: 0.3, nh: 0.4, orientation: 'vertical', selectedForVision: true }],
+    };
+    const fp0 = buildVisionRetryFingerprint(base);
+    expect(buildVisionRetryFingerprint({ ...base, sourceRevision: 2 })).not.toBe(fp0);
+    expect(buildVisionRetryFingerprint({ ...base, rotation: 90 })).not.toBe(fp0);
+    expect(buildVisionRetryFingerprint({ ...base, operation: 'transcribe' })).not.toBe(fp0);
+    expect(
+      buildVisionRetryFingerprint({
+        ...base,
+        regions: [{ ...base.regions[0]!, orientation: 'horizontal' }],
+      }),
+    ).not.toBe(fp0);
+    expect(
+      buildVisionRetryFingerprint({
+        ...base,
+        regions: [{ ...base.regions[0]!, nw: 0.35 }],
+      }),
+    ).not.toBe(fp0);
+  });
+
+  it('accounts for concurrent in-flight request while stopping queued sheets on HTTP 429', async () => {
+    const sheets: VisionOcrRequestSheet[] = [0, 1, 2, 3].map((idx) => ({
+      ...SAMPLE_SHEET,
+      sheetIndex: idx,
+      regionIds: [`r${idx}`],
+    }));
+    const called: number[] = [];
+    const summary = await executeBatchedVisionOcr(
+      sheets,
+      async (sheet) => {
+        called.push(sheet.sheetIndex);
+        if (sheet.sheetIndex === 0) {
+          // Sheet 0 trips HTTP 429 AFTER sheet 1 is already in-flight
+          await new Promise((r) => setTimeout(r, 15));
+          const err = new Error('Too many requests (429)') as Error & { code: string; httpStatus: number };
+          err.code = 'RATE_LIMITED';
+          err.httpStatus = 429;
+          throw err;
+        }
+        // Sheet 1 finishes slightly AFTER 429 trips — its valid result must still be preserved!
+        await new Promise((r) => setTimeout(r, 35));
+        return {
+          sheetIndex: sheet.sheetIndex,
+          modelName: 'gemini-test',
+          elapsedMs: 35,
+          items: [{ regionId: `r${sheet.sheetIndex}`, transcription: `ok-${sheet.sheetIndex}`, orientation: 'vertical', language: 'ja', uncertain: false }],
+        };
+      },
+      { maxConcurrency: 2 },
+    );
+
+    expect(called.sort()).toEqual([0, 1]);
+    expect(summary.logicalBatchCount).toBe(4);
+    expect(summary.apiRequestCount).toBe(2);
+    expect(summary.inFlightAtRateLimitCount).toBe(1);
+    expect(summary.queuedSkippedCount).toBe(2);
+    expect(summary.completedSheetIndices).toEqual([1]);
+    expect(summary.failedSheetIndices).toEqual([0]);
+    expect(summary.unsentSheetIndices).toEqual([2, 3]);
+    expect(summary.succeededItems.map((i) => i.regionId)).toEqual(['r1']);
+  });
+
+  it('orders mixed horizontal and vertical multi-row bands transitively RTL', () => {
+    const ordered = sortRegionsReadingOrder(
+      [
+        { regionId: 'bot-left-h', x: 50, y: 420, width: 300, height: 90 },
+        { regionId: 'top-left-v', x: 80, y: 40, width: 120, height: 220 },
+        { regionId: 'top-right-v', x: 560, y: 50, width: 120, height: 220 },
+        { regionId: 'bot-right-h', x: 460, y: 410, width: 300, height: 90 },
+      ],
+      'rtl-vertical',
+    );
+    expect(ordered.map((r) => r.regionId)).toEqual([
+      'top-right-v',
+      'top-left-v',
+      'bot-right-h',
+      'bot-left-h',
+    ]);
   });
 });
 

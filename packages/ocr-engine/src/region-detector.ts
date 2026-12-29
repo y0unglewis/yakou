@@ -15,6 +15,7 @@ export interface TextRegionCandidate {
   width: number;
   height: number;
   orientationHint: OcrOrientation;
+  polarity?: 'dark-on-light' | 'light-on-dark';
   source: 'manual' | 'heuristic' | 'onnx';
   score?: number;
 }

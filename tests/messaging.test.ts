@@ -44,7 +44,7 @@ describe('Runtime message validation', () => {
     expect(isSafeHttpUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
   });
 
-  it('marks manga overlay RPCs as trusted-only and rejects invalid payloads', () => {
+  it('marks manga overlay RPCs as trusted-only and rejects invalid or origin-only payloads', () => {
     expect(TRUSTED_ONLY_MESSAGE_TYPES.has('PUSH_MANGA_OVERLAY_TO_TAB')).toBe(true);
     expect(TRUSTED_ONLY_MESSAGE_TYPES.has('CLEAR_MANGA_OVERLAY')).toBe(true);
 
@@ -53,6 +53,19 @@ describe('Runtime message validation', () => {
         type: 'PUSH_MANGA_OVERLAY_TO_TAB',
         tabId: 12,
         expectedOrigin: 'https://example.com',
+        expectedUrl: 'https://example.com/manga/ch1',
+        expectedDocumentId: 'doc_12345678',
+        captureGeometry: {
+          documentId: 'doc_12345678',
+          captureId: 'cap_12345678',
+          captureUrl: 'https://example.com/manga/ch1',
+          scrollX: 0,
+          scrollY: 120,
+          viewportWidth: 1280,
+          viewportHeight: 800,
+          devicePixelRatio: 1,
+          visualZoom: 1,
+        },
         mode: 'bilingual',
         items: [
           {
@@ -69,11 +82,44 @@ describe('Runtime message validation', () => {
       }).success,
     ).toBe(true);
 
+    // Reject origin-only push lacking expectedUrl/expectedDocumentId/captureGeometry
     expect(
       RuntimeMessageSchema.safeParse({
         type: 'PUSH_MANGA_OVERLAY_TO_TAB',
         tabId: 12,
         expectedOrigin: 'https://example.com',
+        mode: 'bilingual',
+        items: [
+          {
+            regionId: 'r1',
+            x: 10,
+            y: 20,
+            width: 100,
+            height: 80,
+            japanese: '静かな夜',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      RuntimeMessageSchema.safeParse({
+        type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+        tabId: 12,
+        expectedOrigin: 'https://example.com',
+        expectedUrl: 'https://example.com/manga/ch1',
+        expectedDocumentId: 'doc_12345678',
+        captureGeometry: {
+          documentId: 'doc_12345678',
+          captureId: 'cap_12345678',
+          captureUrl: 'https://example.com/manga/ch1',
+          scrollX: 0,
+          scrollY: 0,
+          viewportWidth: 1280,
+          viewportHeight: 800,
+          devicePixelRatio: 1,
+          visualZoom: 1,
+        },
         mode: 'bilingual',
         items: [],
       }).success,

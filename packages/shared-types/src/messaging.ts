@@ -3,6 +3,7 @@ import { CreateVocabularyInputSchema } from './vocabulary.js';
 import { YakouSettingsSchema } from './settings.js';
 import { TranslationTargetLanguageSchema } from './translation.js';
 import {
+  OcrCaptureGeometrySchema,
   OcrCropRectSchema,
   VisionOcrOperationSchema,
   VisionOcrRequestSheetSchema,
@@ -132,6 +133,7 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
       rect: OcrCropRectSchema,
       pageUrl: z.string().min(1).max(2048),
       pageTitle: z.string().max(300).optional(),
+      captureGeometry: OcrCaptureGeometrySchema.optional(),
     })
     .strict(),
   z
@@ -164,6 +166,9 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
       type: z.literal('PUSH_MANGA_OVERLAY_TO_TAB'),
       tabId: z.number().int().positive(),
       expectedOrigin: z.string().min(8).max(256),
+      expectedUrl: z.string().min(8).max(2048),
+      expectedDocumentId: z.string().min(8).max(128),
+      captureGeometry: OcrCaptureGeometrySchema,
       mode: z.enum(['immersion', 'bilingual', 'translation']),
       items: z
         .array(
@@ -183,7 +188,7 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
             .strict(),
         )
         .min(1)
-        .max(40),
+        .max(48),
     })
     .strict(),
   z

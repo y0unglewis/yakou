@@ -27,16 +27,19 @@ import {
 } from '@yakou/shared-types';
 import {
   computeAdjacentOverlayPlacements,
-  decodeBlobToRawRgba,
+  createDecodedOcrBitmap,
   detectTextRegionsFromBlob,
+  extractAndPreprocessRegionFromBitmap,
   isPredominantlyDarkBackground,
   OCR_PRESETS,
   OcrEngineError,
-  preprocessImageBlobToPngBlob,
+  renderRotatedPreviewBlob,
   RETRY_PRESET_STEPS,
+  rotateNormalizedRect,
   sortRegionsReadingOrder,
   TesseractOcrProvider,
   validateImageBuffer,
+  type CanvasDetectionReport,
   type DetectionSensitivity,
   type OcrProgressEvent,
   type OverlayReadingMode,
@@ -53,6 +56,7 @@ interface ManualRegion {
   nw: number;
   nh: number;
   orientation: OcrOrientation;
+  polarity?: 'dark-on-light' | 'light-on-dark';
   source: 'manual' | 'heuristic';
   userEdited?: boolean;
   translationVi?: string;
@@ -73,51 +77,8 @@ export interface MangaWorkspaceProps {
   onError: (msg: string) => void;
 }
 
-async function cropNormalizedRegionToBlob(
-  sourceBlob: Blob,
-  region: ManualRegion,
-  rotation: 0 | 90 | 180 | 270,
-): Promise<{ blob: Blob; width: number; height: number }> {
-  const bitmap = await createImageBitmap(sourceBlob);
-  try {
-    const isRot90 = rotation === 90 || rotation === 270;
-    const baseW = isRot90 ? bitmap.height : bitmap.width;
-    const baseH = isRot90 ? bitmap.width : bitmap.height;
-
-    const fullCanvas = document.createElement('canvas');
-    fullCanvas.width = baseW;
-    fullCanvas.height = baseH;
-    const fctx = fullCanvas.getContext('2d');
-    if (!fctx) throw new Error('Unable to acquire 2D canvas context.');
-    fctx.save();
-    fctx.translate(baseW / 2, baseH / 2);
-    fctx.rotate((rotation * Math.PI) / 180);
-    fctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
-    fctx.restore();
-
-    const sx = Math.max(0, Math.floor(region.nx * baseW));
-    const sy = Math.max(0, Math.floor(region.ny * baseH));
-    const sw = Math.max(1, Math.min(baseW - sx, Math.ceil(region.nw * baseW)));
-    const sh = Math.max(1, Math.min(baseH - sy, Math.ceil(region.nh * baseH)));
-
-    const cropCanvas = document.createElement('canvas');
-    cropCanvas.width = sw;
-    cropCanvas.height = sh;
-    const cctx = cropCanvas.getContext('2d');
-    if (!cctx) throw new Error('Unable to acquire crop 2D context.');
-    cctx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      cropCanvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed to encode region PNG.'))),
-        'image/png',
-      );
-    });
-    return { blob, width: sw, height: sh };
-  } finally {
-    bitmap.close();
-  }
-}
+// Low-memory note: per-region crops are extracted directly from a single decoded ImageBitmap
+// via `extractAndPreprocessRegionFromBitmap` (no repeated full-page re-decoding).
 
 async function blobToBoundedAttachment(blob: Blob): Promise<{
   mimeType: 'image/jpeg';
@@ -185,6 +146,7 @@ export function MangaWorkspace({
   const panOriginRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
 
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
+  const [workingBlob, setWorkingBlob] = useState<Blob | null>(null);
   const [sourceName, setSourceName] = useState<string>('');
   const [sourceDims, setSourceDims] = useState<{ width: number; height: number } | null>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -193,6 +155,7 @@ export function MangaWorkspace({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>('draw');
   const [sensitivity, setSensitivity] = useState<DetectionSensitivity>('medium');
+  const [detectionReport, setDetectionReport] = useState<CanvasDetectionReport | null>(null);
   const [detecting, setDetecting] = useState(false);
 
   // Original-first preset (Phase 5.3 benchmark-informed default for clean manga)
@@ -267,8 +230,11 @@ export function MangaWorkspace({
         objectUrlRef.current = url;
 
         setSourceBlob(blob);
+        setWorkingBlob(blob);
         setSourceName(file.name);
         setSourceDims({ width: info.width, height: info.height });
+        setPreprocess((p) => ({ ...p, rotation: 0 }));
+        setDetectionReport(null);
         setPreviewUrl(url);
         setZoom(1);
         setPan({ x: 0, y: 0 });
@@ -284,10 +250,15 @@ export function MangaWorkspace({
         setTranslationRes(null);
 
         try {
-          const rgba = await decodeBlobToRawRgba(blob);
-          if (isPredominantlyDarkBackground(rgba)) {
-            onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px). Phát hiện nền tối — có thể chọn preset "Chữ trắng nền tối".`);
-            return;
+          const bm = await createDecodedOcrBitmap(blob);
+          try {
+            const sample = await extractAndPreprocessRegionFromBitmap(bm, null, OCR_PRESETS.original.config);
+            if (isPredominantlyDarkBackground(sample.rawImageForHeuristic)) {
+              onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px). Phát hiện nền tối — preset "Ảnh gốc" sẽ tự đảo màu vùng tối.`);
+              return;
+            }
+          } finally {
+            bm.close();
           }
         } catch {
           // Non-fatal
@@ -324,20 +295,56 @@ export function MangaWorkspace({
     }
   };
 
-  const handleAutoDetect = async () => {
+  const handleRotate = async (nextRot: 0 | 90 | 180 | 270) => {
     if (!sourceBlob) return;
+    const prevRot = preprocess.rotation;
+    if (nextRot === prevRot) return;
+    const delta = (((nextRot - prevRot) % 360) + 360) % 360 as 0 | 90 | 180 | 270;
+    try {
+      const rendered = await renderRotatedPreviewBlob(sourceBlob, nextRot);
+      revokePreview();
+      const url = URL.createObjectURL(rendered.blob);
+      objectUrlRef.current = url;
+      setWorkingBlob(rendered.blob);
+      setPreviewUrl(url);
+      setSourceDims({ width: rendered.width, height: rendered.height });
+      setPreprocess((p) => ({ ...p, rotation: nextRot }));
+      setRegions((prev) =>
+        prev.map((r) => ({
+          ...r,
+          ...rotateNormalizedRect(r, delta),
+          translationVi: undefined,
+          translationEn: undefined,
+          result: undefined,
+        })),
+      );
+      setEditedText('');
+      setActiveRawText('');
+      setActiveConfidence(null);
+      setActiveCropBlob(null);
+      setTranslationRes(null);
+      onNotice(`Đã xoay ảnh ${nextRot}° và căn chỉnh lại tọa độ vùng chọn.`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleAutoDetect = async (maxRegions = 24) => {
+    const activeImg = workingBlob ?? sourceBlob;
+    if (!activeImg) return;
     setDetecting(true);
     try {
-      const { regions: found, elapsedMs, imageWidth, imageHeight } =
-        await detectTextRegionsFromBlob(sourceBlob, { sensitivity });
-      const mapped: ManualRegion[] = found.map((c, idx) => ({
+      const report = await detectTextRegionsFromBlob(activeImg, { sensitivity, maxRegions });
+      setDetectionReport(report);
+      const mapped: ManualRegion[] = report.regions.map((c, idx) => ({
         id: c.regionId,
         order: idx,
-        nx: c.x / Math.max(1, imageWidth),
-        ny: c.y / Math.max(1, imageHeight),
-        nw: Math.max(0.02, c.width / Math.max(1, imageWidth)),
-        nh: Math.max(0.02, c.height / Math.max(1, imageHeight)),
+        nx: c.x / Math.max(1, report.imageWidth),
+        ny: c.y / Math.max(1, report.imageHeight),
+        nw: Math.max(0.02, c.width / Math.max(1, report.imageWidth)),
+        nh: Math.max(0.02, c.height / Math.max(1, report.imageHeight)),
         orientation: c.orientationHint,
+        polarity: c.polarity,
         source: 'heuristic',
       }));
       setRegions(mapped);
@@ -345,7 +352,7 @@ export function MangaWorkspace({
       setTranslationRes(null);
       onNotice(
         mapped.length > 0
-          ? `Đã phát hiện ${mapped.length} vùng chữ (Canvas cục bộ, ${elapsedMs.toFixed(0)} ms). Bạn có thể kéo chỉnh kích thước, xóa hoặc thêm vùng thủ công.`
+          ? `Đã phát hiện ${mapped.length}/${report.totalDetectedCount} vùng chữ (Canvas cục bộ, ${report.elapsedMs.toFixed(0)} ms)${report.truncated ? ` — bị giới hạn, còn ${report.omittedCount} vùng chưa lấy.` : '.'}`
           : 'Không tự động phát hiện được vùng chữ rõ ràng. Thử tăng độ nhạy lên "Cao" hoặc kéo chọn vùng thủ công.',
       );
     } catch (err) {
@@ -511,7 +518,8 @@ export function MangaWorkspace({
     targetRegion: ManualRegion | null,
     override?: { orientation: OcrOrientation; config: OcrPreprocessConfig; presetId: OcrPresetId },
   ) => {
-    if (!sourceBlob) return;
+    const activeImg = workingBlob ?? sourceBlob;
+    if (!activeImg) return;
     setRunning(true);
     setProgress({ stage: 'initializing-worker', progress: 0.05, status: 'Chuẩn bị...' });
 
@@ -519,31 +527,27 @@ export function MangaWorkspace({
     const controller = new AbortController();
     abortRef.current = controller;
     const effConfig = override?.config ?? preprocess;
+    const effPreset = override?.presetId ?? presetId;
     const effOrientation = override?.orientation ?? targetRegion?.orientation ?? orientation;
 
+    let bitmap: ImageBitmap | null = null;
     try {
-      const baseCrop = targetRegion
-        ? await cropNormalizedRegionToBlob(sourceBlob, targetRegion, effConfig.rotation)
-        : {
-            blob: sourceBlob,
-            width: sourceDims?.width ?? 1,
-            height: sourceDims?.height ?? 1,
-          };
+      bitmap = await createDecodedOcrBitmap(activeImg);
+      const extracted = await extractAndPreprocessRegionFromBitmap(
+        bitmap,
+        targetRegion,
+        { ...effConfig, rotation: 0 },
+        {
+          autoInvertDarkBubble: effPreset === 'original',
+          knownPolarity: targetRegion?.polarity,
+        },
+      );
+      setActiveCropBlob(extracted.rawCropBlob);
 
-      setActiveCropBlob(baseCrop.blob);
-      const prepConfig: OcrPreprocessConfig = targetRegion
-        ? { ...effConfig, rotation: 0 }
-        : effConfig;
-      const processed = await preprocessImageBlobToPngBlob(baseCrop.blob, prepConfig);
-      const rawRgba =
-        effOrientation === 'auto'
-          ? await decodeBlobToRawRgba(baseCrop.blob)
-          : processed.imageData;
-
-      const res = await provider.recognize(processed.blob, {
+      const res = await provider.recognize(extracted.blob, {
         orientation: effOrientation,
-        psm: prepConfig.psm,
-        rawImageForHeuristic: rawRgba,
+        psm: effConfig.psm,
+        rawImageForHeuristic: extracted.rawImageForHeuristic,
         signal: controller.signal,
         onProgress: (ev) => setProgress(ev),
       });
@@ -564,10 +568,10 @@ export function MangaWorkspace({
           regionId: targetRegion.id,
           order: targetRegion.order,
           rect: {
-            x: Math.round(targetRegion.nx * (sourceDims?.width ?? 1)),
-            y: Math.round(targetRegion.ny * (sourceDims?.height ?? 1)),
-            width: Math.max(1, Math.round(targetRegion.nw * (sourceDims?.width ?? 1))),
-            height: Math.max(1, Math.round(targetRegion.nh * (sourceDims?.height ?? 1))),
+            x: Math.round(targetRegion.nx * (sourceDims?.width ?? bitmap.width)),
+            y: Math.round(targetRegion.ny * (sourceDims?.height ?? bitmap.height)),
+            width: Math.max(1, Math.round(targetRegion.nw * (sourceDims?.width ?? bitmap.width))),
+            height: Math.max(1, Math.round(targetRegion.nh * (sourceDims?.height ?? bitmap.height))),
           },
           rawText: res.rawText,
           editedText: res.text,
@@ -588,7 +592,7 @@ export function MangaWorkspace({
 
       onNotice(
         res.text
-          ? `OCR hoàn tất (${res.model}, tin cậy ${res.confidence.toFixed(1)}%, ${res.elapsedMs.toFixed(0)} ms).`
+          ? `OCR hoàn tất (${res.model}, tin cậy ${res.confidence.toFixed(1)}%, ${res.elapsedMs.toFixed(0)} ms${extracted.autoInverted ? ', tự động đảo màu nền tối' : ''}).`
           : 'Không phát hiện chữ rõ ràng. Thử đổi hướng Ngang/Dọc hoặc "Thử lại bộ lọc khác".',
       );
     } catch (err) {
@@ -598,43 +602,49 @@ export function MangaWorkspace({
         onError(err instanceof Error ? err.message : String(err));
       }
     } finally {
+      bitmap?.close();
       setRunning(false);
       abortRef.current = null;
     }
   };
 
   const handleRunAllRegions = async () => {
-    if (!sourceBlob || regions.length === 0) {
+    const activeImg = workingBlob ?? sourceBlob;
+    if (!activeImg || regions.length === 0) {
       await runOcrOnTarget(null);
       return;
     }
     const ordered = [...regions].sort((a, b) => a.order - b.order);
     const collected: string[] = [];
-    for (const r of ordered) {
-      // Preserve user-edited regions during batch re-runs!
-      if (r.userEdited && r.result?.editedText) {
-        collected.push(r.result.editedText);
-        continue;
-      }
-      setActiveRegionId(r.id);
-      setRunning(true);
-      try {
-        const provider = ensureProvider();
-        const controller = new AbortController();
-        abortRef.current = controller;
-        const baseCrop = await cropNormalizedRegionToBlob(sourceBlob, r, preprocess.rotation);
-        const processed = await preprocessImageBlobToPngBlob(baseCrop.blob, {
-          ...preprocess,
-          rotation: 0,
-        });
-        const rawRgba =
-          r.orientation === 'auto'
-            ? await decodeBlobToRawRgba(baseCrop.blob)
-            : processed.imageData;
-        const res = await provider.recognize(processed.blob, {
+    const provider = ensureProvider();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+
+    // Decode the page ONCE and reuse the single ImageBitmap across every region (low memory)
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createDecodedOcrBitmap(activeImg);
+      for (const r of ordered) {
+        // Preserve user-edited regions during batch re-runs!
+        if (r.userEdited && r.result?.editedText) {
+          collected.push(r.result.editedText);
+          continue;
+        }
+        setActiveRegionId(r.id);
+        const extracted = await extractAndPreprocessRegionFromBitmap(
+          bitmap,
+          r,
+          { ...preprocess, rotation: 0 },
+          {
+            autoInvertDarkBubble: presetId === 'original',
+            knownPolarity: r.polarity,
+          },
+        );
+        const res = await provider.recognize(extracted.blob, {
           orientation: r.orientation,
           psm: preprocess.psm,
-          rawImageForHeuristic: rawRgba,
+          rawImageForHeuristic: extracted.rawImageForHeuristic,
           signal: controller.signal,
           onProgress: (ev) => setProgress(ev),
         });
@@ -651,10 +661,10 @@ export function MangaWorkspace({
                     regionId: r.id,
                     order: r.order,
                     rect: {
-                      x: Math.round(r.nx * (sourceDims?.width ?? 1)),
-                      y: Math.round(r.ny * (sourceDims?.height ?? 1)),
-                      width: Math.max(1, Math.round(r.nw * (sourceDims?.width ?? 1))),
-                      height: Math.max(1, Math.round(r.nh * (sourceDims?.height ?? 1))),
+                      x: Math.round(r.nx * (sourceDims?.width ?? bitmap!.width)),
+                      y: Math.round(r.ny * (sourceDims?.height ?? bitmap!.height)),
+                      width: Math.max(1, Math.round(r.nw * (sourceDims?.width ?? bitmap!.width))),
+                      height: Math.max(1, Math.round(r.nh * (sourceDims?.height ?? bitmap!.height))),
                     },
                     rawText: res.rawText,
                     editedText: res.text,
@@ -672,22 +682,22 @@ export function MangaWorkspace({
         setActiveConfidence(res.confidence);
         setActiveElapsedMs(res.elapsedMs);
         setActiveRawText(res.rawText);
-      } catch (err) {
-        if (err instanceof OcrEngineError && err.code === 'CANCELLED') {
-          onNotice('Đã dừng OCR hàng loạt.');
-          break;
-        }
-        onError(err instanceof Error ? err.message : String(err));
-        break;
-      } finally {
-        setRunning(false);
-        abortRef.current = null;
       }
-    }
-    if (collected.length > 0) {
-      setEditedText(collected.join('\n'));
-      setTranslationRes(null);
-      onNotice(`Đã nhận dạng ${collected.length}/${ordered.length} vùng theo thứ tự (giữ nguyên vùng đã sửa tay).`);
+      if (collected.length > 0) {
+        setEditedText(collected.join('\n'));
+        setTranslationRes(null);
+        onNotice(`Đã nhận dạng ${collected.length}/${ordered.length} vùng (1 lần giải mã ảnh, giữ nguyên vùng đã sửa tay).`);
+      }
+    } catch (err) {
+      if (err instanceof OcrEngineError && err.code === 'CANCELLED') {
+        onNotice('Đã dừng OCR hàng loạt.');
+      } else {
+        onError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      bitmap?.close();
+      setRunning(false);
+      abortRef.current = null;
     }
   };
 
@@ -892,9 +902,28 @@ export function MangaWorkspace({
           −
         </button>
         <span style={{ fontSize: 12, minWidth: 40, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
-        <button type="button" className="yk-btn yk-btn-sm" onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>
+        <button
+          type="button"
+          className="yk-btn yk-btn-sm"
+          onClick={() => setZoom((z) => Math.min(3, z + 0.25))}
+        >
           +
         </button>
+
+        <select
+          className="yk-select"
+          style={{ width: 'auto' }}
+          value={String(preprocess.rotation)}
+          disabled={!sourceBlob}
+          onChange={(e) => void handleRotate(Number(e.target.value) as 0 | 90 | 180 | 270)}
+          data-testid="manga-rotate-select"
+          aria-label="Xoay ảnh"
+        >
+          <option value="0">Xoay: 0°</option>
+          <option value="90">Xoay: 90°</option>
+          <option value="180">Xoay: 180°</option>
+          <option value="270">Xoay: 270°</option>
+        </select>
 
         <select
           className="yk-select"
@@ -906,7 +935,7 @@ export function MangaWorkspace({
             if (next !== 'custom') {
               const def = OCR_PRESETS[next];
               setOrientation(def.orientation);
-              setPreprocess({ ...def.config });
+              setPreprocess((p) => ({ ...def.config, rotation: p.rotation }));
             }
           }}
           data-testid="manga-preset-select"
@@ -999,7 +1028,6 @@ export function MangaWorkspace({
                   maxWidth: '100%',
                   maxHeight: '64vh',
                   display: 'block',
-                  transform: `rotate(${preprocess.rotation}deg)`,
                 }}
               />
 
@@ -1242,6 +1270,55 @@ export function MangaWorkspace({
             {running && progress ? (
               <div style={{ fontSize: 12, color: 'var(--yk-text-muted)' }}>
                 {progress.status} ({Math.round(progress.progress * 100)}%)
+              </div>
+            ) : null}
+
+            {detectionReport?.truncated ? (
+              <div
+                className="yk-notice"
+                data-testid="manga-detection-truncated-banner"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}
+              >
+                <span>
+                  Đã hiển thị {detectionReport.returnedCount}/{detectionReport.totalDetectedCount} vùng (giới hạn {detectionReport.maxRegions}, còn {detectionReport.omittedCount} vùng chưa lấy).
+                </span>
+                <button
+                  type="button"
+                  className="yk-btn yk-btn-sm"
+                  onClick={() => void handleAutoDetect(48)}
+                >
+                  Quét lại tối đa 48 vùng
+                </button>
+              </div>
+            ) : null}
+
+            {overlayRegions.some((r) => placementById.get(r.id)?.placement === 'panel-fallback') ? (
+              <div
+                role="region"
+                aria-label="Kết quả hiển thị trong bảng phụ do khung ảnh chật"
+                style={{ fontSize: 11.5, background: 'var(--yk-bg-canvas)', border: '1px solid var(--yk-border)', borderRadius: 6, padding: '6px 8px' }}
+              >
+                <strong>Bảng kết quả phụ (tránh đè lên ảnh):</strong>
+                {overlayRegions
+                  .filter((r) => placementById.get(r.id)?.placement === 'panel-fallback')
+                  .map((r) => (
+                    <div key={`fb_${r.id}`} style={{ marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="yk-jp-serif"
+                        style={{ background: 'transparent', border: 'none', color: 'var(--yk-text)', padding: 0, cursor: 'pointer', textAlign: 'left' }}
+                        onClick={() => {
+                          if (r.result?.editedText) {
+                            setEditedText(r.result.editedText);
+                            void handleLookup(r.result.editedText);
+                          }
+                        }}
+                      >
+                        #{r.order + 1}: {r.result?.editedText}
+                      </button>
+                      {r.translationVi ? <div style={{ color: 'var(--yk-accent)' }}>{r.translationVi}</div> : null}
+                    </div>
+                  ))}
               </div>
             ) : null}
 

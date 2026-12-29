@@ -18,6 +18,7 @@ import type {
   VisionOcrRegionItem,
   VisionOcrRequestSheet,
 } from '@yakou/shared-types';
+import { releaseCanvas } from './preprocess.js';
 
 export interface BatchableRegionBox {
   regionId: string;
@@ -75,9 +76,12 @@ const DEFAULT_PLANNER_OPTIONS: Required<BatchPlannerOptions> = {
 };
 
 /**
- * Sorts manually selected manga/comic regions in natural reading order:
- * - 'rtl-vertical': Right-to-left column grouping (manga), top-to-bottom within a column.
- * - 'ltr-horizontal': Top-to-bottom row grouping, left-to-right within a row.
+ * Sorts manga/comic regions in natural reading order using transitive connected-component
+ * band/column grouping (no non-transitive Array.prototype.sort comparator pitfalls):
+ * - 'rtl-vertical': Groups horizontal strips (Y-bands) top-to-bottom when vertical regions
+ *   do not overlap vertically, and within each strip groups vertical columns right-to-left
+ *   (top-to-bottom within each column).
+ * - 'ltr-horizontal': Groups rows top-to-bottom, left-to-right within each row.
  */
 export function sortRegionsReadingOrder<T extends BatchableRegionBox>(
   regions: T[],
@@ -85,33 +89,90 @@ export function sortRegionsReadingOrder<T extends BatchableRegionBox>(
 ): T[] {
   if (regions.length <= 1) return [...regions];
 
-  const copy = [...regions];
-  if (order === 'rtl-vertical') {
-    const avgWidth = copy.reduce((s, r) => s + r.width, 0) / copy.length;
-    const colThreshold = Math.max(24, avgWidth * 0.65);
-    // Group roughly by right-edge center coordinate (descending)
-    copy.sort((a, b) => {
-      const aRight = a.x + a.width / 2;
-      const bRight = b.x + b.width / 2;
-      if (Math.abs(aRight - bRight) <= colThreshold) {
-        return a.y - b.y;
+  const avgWidth = regions.reduce((s, r) => s + r.width, 0) / regions.length;
+  const avgHeight = regions.reduce((s, r) => s + r.height, 0) / regions.length;
+
+  // Connected-components grouping helper
+  const groupConnected = (
+    items: T[],
+    areConnected: (a: T, b: T) => boolean,
+  ): T[][] => {
+    const visited = new Uint8Array(items.length);
+    const groups: T[][] = [];
+    for (let i = 0; i < items.length; i += 1) {
+      if (visited[i]) continue;
+      const queue = [i];
+      visited[i] = 1;
+      const group: T[] = [];
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        const a = items[cur]!;
+        group.push(a);
+        for (let j = 0; j < items.length; j += 1) {
+          if (!visited[j] && areConnected(a, items[j]!)) {
+            visited[j] = 1;
+            queue.push(j);
+          }
+        }
       }
-      return bRight - aRight;
+      groups.push(group);
+    }
+    return groups;
+  };
+
+  if (order === 'rtl-vertical') {
+    const xColThreshold = Math.max(24, avgWidth * 0.55);
+    const sameColumn = (a: T, b: T): boolean => {
+      const overlapX = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+      const minW = Math.min(a.width, b.width);
+      const centerDistX = Math.abs(a.x + a.width / 2 - (b.x + b.width / 2));
+      return overlapX >= minW * 0.25 || centerDistX <= xColThreshold;
+    };
+
+    const yBands = groupConnected(regions, (a, b) => {
+      // Group strictly by meaningful vertical overlap so distinct panel rows never merge
+      const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+      const minH = Math.min(a.height, b.height);
+      return overlapY >= minH * 0.2;
     });
-    return copy;
+
+    // Bands ordered top-to-bottom
+    yBands.sort(
+      (ga, gb) => Math.min(...ga.map((r) => r.y)) - Math.min(...gb.map((r) => r.y)),
+    );
+
+    const out: T[] = [];
+    for (const band of yBands) {
+      const cols = groupConnected(band, sameColumn);
+      // Columns ordered right-to-left by max right-edge
+      cols.sort(
+        (ca, cb) =>
+          Math.max(...cb.map((r) => r.x + r.width)) -
+          Math.max(...ca.map((r) => r.x + r.width)),
+      );
+      for (const col of cols) {
+        col.sort((a, b) => a.y - b.y || b.x + b.width - (a.x + a.width));
+        out.push(...col);
+      }
+    }
+    return out;
   }
 
-  const avgHeight = copy.reduce((s, r) => s + r.height, 0) / copy.length;
-  const rowThreshold = Math.max(24, avgHeight * 0.65);
-  copy.sort((a, b) => {
-    const aMidY = a.y + a.height / 2;
-    const bMidY = b.y + b.height / 2;
-    if (Math.abs(aMidY - bMidY) <= rowThreshold) {
-      return a.x - b.x;
-    }
-    return aMidY - bMidY;
+  const rowThreshold = Math.max(24, avgHeight * 0.55);
+  const rows = groupConnected(regions, (a, b) => {
+    const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+    const minH = Math.min(a.height, b.height);
+    const centerDistY = Math.abs(a.y + a.height / 2 - (b.y + b.height / 2));
+    return overlapY >= minH * 0.25 || centerDistY <= rowThreshold;
   });
-  return copy;
+  rows.sort((ra, rb) => Math.min(...ra.map((r) => r.y)) - Math.min(...rb.map((r) => r.y)));
+
+  const out: T[] = [];
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x || a.y - b.y);
+    out.push(...row);
+  }
+  return out;
 }
 
 function computeScaledCropSize(
@@ -380,16 +441,20 @@ export async function renderBatchedSheetsCanvas(
     }
 
     let outBlob: Blob;
-    if ('convertToBlob' in canvas) {
-      outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: jpegQuality });
-    } else {
-      outBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Failed to encode batched Vision JPEG.'))),
-          'image/jpeg',
-          jpegQuality,
-        );
-      });
+    try {
+      if ('convertToBlob' in canvas) {
+        outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: jpegQuality });
+      } else {
+        outBlob = await new Promise<Blob>((resolve, reject) => {
+          (canvas as HTMLCanvasElement).toBlob(
+            (b) => (b ? resolve(b) : reject(new Error('Failed to encode batched Vision JPEG.'))),
+            'image/jpeg',
+            jpegQuality,
+          );
+        });
+      }
+    } finally {
+      releaseCanvas(canvas);
     }
 
     rendered.push({
@@ -533,6 +598,14 @@ export interface BatchedVisionExecutionSummary {
   missingRegionIds: string[];
   sheetErrors: Record<number, string>;
   stoppedReason?: string;
+  /** Number of logical sheets passed into this execution. */
+  logicalBatchCount: number;
+  /** Actual number of API sheet invocations started (excludes queued sheets skipped after rate-limit/cancel). */
+  apiRequestCount: number;
+  /** Count of OTHER concurrent requests already in-flight when HTTP 429 / quota stop first triggered. */
+  inFlightAtRateLimitCount: number;
+  /** Number of queued sheets never dispatched because scheduling stopped early. */
+  queuedSkippedCount: number;
   totalUsage: {
     promptTokens: number;
     candidatesTokens: number;
@@ -543,10 +616,74 @@ export interface BatchedVisionExecutionSummary {
 }
 
 /**
+ * Returns ONLY the region IDs that still need retry from failed, incomplete, or unsent sheets,
+ * strictly excluding every region ID already returned in `succeededItems` (and any caller-excluded
+ * user-edited IDs). Preserves global submission reading order.
+ */
+export function computePendingRetryRegionIds(
+  submittedSheets: VisionOcrRequestSheet[],
+  summary: Pick<
+    BatchedVisionExecutionSummary,
+    'succeededItems' | 'failedSheetIndices' | 'incompleteSheetIndices' | 'unsentSheetIndices'
+  >,
+  excludeRegionIds?: ReadonlySet<string>,
+): string[] {
+  const succeeded = new Set(summary.succeededItems.map((i) => i.regionId));
+  const retrySheets = new Set([
+    ...summary.failedSheetIndices,
+    ...summary.incompleteSheetIndices,
+    ...summary.unsentSheetIndices,
+  ]);
+  const pending: string[] = [];
+  const seen = new Set<string>();
+  for (const sheet of submittedSheets) {
+    if (!retrySheets.has(sheet.sheetIndex)) continue;
+    for (const rid of sheet.regionIds) {
+      if (succeeded.has(rid) || excludeRegionIds?.has(rid) || seen.has(rid)) continue;
+      seen.add(rid);
+      pending.push(rid);
+    }
+  }
+  return pending;
+}
+
+/**
+ * Deterministic fingerprint for invalidating stale Vision batch retry state whenever the
+ * source image, rotation, operation, region crop, orientation, or selection changes.
+ */
+export function buildVisionRetryFingerprint(input: {
+  sourceRevision: number;
+  rotation: number;
+  operation: string;
+  regions: Array<{
+    id: string;
+    nx: number;
+    ny: number;
+    nw: number;
+    nh: number;
+    orientation: string;
+    selectedForVision?: boolean;
+  }>;
+}): string {
+  const rParts = input.regions.map((r) =>
+    [
+      r.id,
+      r.nx.toFixed(4),
+      r.ny.toFixed(4),
+      r.nw.toFixed(4),
+      r.nh.toFixed(4),
+      r.orientation,
+      r.selectedForVision === false ? '0' : '1',
+    ].join(','),
+  );
+  return `${input.sourceRevision}|${input.rotation}|${input.operation}|${rParts.join(';')}`;
+}
+
+/**
  * Executes numbered Vision sheets with bounded concurrency (1..3), cancellation,
  * cross-sheet uniqueness validation, strict region-ID verification, immediate early-stop
- * on HTTP 429 / exhausted quota, stable reading order, and partial-failure preservation so
- * retries ONLY resend failed/missing/unsent sheets (never resending succeeded regions).
+ * on HTTP 429 / exhausted quota, stable reading order, in-flight accounting, and
+ * partial-failure preservation so retries ONLY resend missing/failed/unsent regions.
  */
 export async function executeBatchedVisionOcr(
   sheets: VisionOcrRequestSheet[],
@@ -587,6 +724,9 @@ export async function executeBatchedVisionOcr(
   let modelName: string | undefined;
   let stopScheduling = false;
   let stoppedReason: string | undefined;
+  let apiRequestCount = 0;
+  let inFlightCount = 0;
+  let inFlightAtRateLimitCount = 0;
 
   let cursor = 0;
   const workerCount = Math.min(maxConcurrency, targetSheets.length);
@@ -606,6 +746,8 @@ export async function executeBatchedVisionOcr(
       const onParentAbort = () => localAbort.abort();
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
 
+      apiRequestCount += 1;
+      inFlightCount += 1;
       try {
         const res = await invokeSheet(sheet, localAbort.signal);
         const check = verifySheetRegionMapping(sheet.regionIds, res.items);
@@ -637,9 +779,11 @@ export async function executeBatchedVisionOcr(
         sheetErrors[sheet.sheetIndex] = msg;
         if (isRateOrQuotaStopError(err) && !stopScheduling) {
           stopScheduling = true;
+          inFlightAtRateLimitCount = Math.max(0, inFlightCount - 1);
           stoppedReason = `Stopped scheduling after rate/quota limit: ${msg}`;
         }
       } finally {
+        inFlightCount = Math.max(0, inFlightCount - 1);
         options?.signal?.removeEventListener('abort', onParentAbort);
       }
     }
@@ -665,6 +809,10 @@ export async function executeBatchedVisionOcr(
     missingRegionIds,
     sheetErrors,
     ...(stoppedReason ? { stoppedReason } : {}),
+    logicalBatchCount: targetSheets.length,
+    apiRequestCount,
+    inFlightAtRateLimitCount,
+    queuedSkippedCount: unsentSheetIndices.length,
     totalUsage,
     modelName,
   };

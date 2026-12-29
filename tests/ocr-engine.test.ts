@@ -14,6 +14,7 @@ import {
   OcrImageValidationError,
   preprocessRgbaPixels,
   RETRY_PRESET_STEPS,
+  rotateNormalizedRect,
   TesseractOcrProvider,
   validateImageBuffer,
   type OcrWorkerFactory,
@@ -167,6 +168,24 @@ describe('OCR preprocessing & text cleanup', () => {
     expect(buf).toEqual(copy);
     // Median denoise removes the 1px speckle; adaptive threshold turns light bg pure white (255)
     expect(out.data[speckIdx]).toBe(255);
+  });
+
+  it('rotates normalized crop rectangles accurately across 0/90/180/270 degrees', () => {
+    const r = { nx: 0.1, ny: 0.2, nw: 0.3, nh: 0.4 };
+    const r90 = rotateNormalizedRect(r, 90);
+    expect(r90.nx).toBeCloseTo(0.4, 5);
+    expect(r90.ny).toBeCloseTo(0.1, 5);
+    expect(r90.nw).toBeCloseTo(0.4, 5);
+    expect(r90.nh).toBeCloseTo(0.3, 5);
+    // Four 90-degree clockwise rotations must return the original rectangle
+    const back = rotateNormalizedRect(
+      rotateNormalizedRect(rotateNormalizedRect(r90, 90), 90),
+      90,
+    );
+    expect(back.nx).toBeCloseTo(r.nx, 5);
+    expect(back.ny).toBeCloseTo(r.ny, 5);
+    expect(back.nw).toBeCloseTo(r.nw, 5);
+    expect(back.nh).toBeCloseTo(r.nh, 5);
   });
 });
 
