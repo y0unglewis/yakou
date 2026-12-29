@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OcrProvenanceSchema } from './ocr.js';
 
 export function isSafeHttpUrl(raw: string): boolean {
   try {
@@ -69,6 +70,8 @@ export const VocabularyItemSchema = z.object({
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   source: VocabularySourceContextSchema.optional(),
   additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
+  ocrProvenance: OcrProvenanceSchema.optional(),
+  ocrImageAttachmentId: z.string().min(1).max(128).optional(),
   createdAt: z.string().min(1).max(64),
   updatedAt: z.string().min(1).max(64),
 });
@@ -94,6 +97,8 @@ export const CreateVocabularyInputSchema = z.object({
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   source: VocabularySourceContextSchema.optional(),
   additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
+  ocrProvenance: OcrProvenanceSchema.optional(),
+  ocrImageAttachmentId: z.string().min(1).max(128).optional(),
 });
 
 export type CreateVocabularyInput = z.infer<typeof CreateVocabularyInputSchema>;
@@ -111,6 +116,8 @@ export const UpdateVocabularyInputSchema = z.object({
   tags: z.array(z.string().min(1).max(40)).max(30).optional(),
   jlptLevel: JlptLevelSchema.nullable().optional(),
   additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
+  ocrProvenance: OcrProvenanceSchema.optional(),
+  ocrImageAttachmentId: z.string().min(1).max(128).nullable().optional(),
 });
 
 export type UpdateVocabularyInput = z.infer<typeof UpdateVocabularyInputSchema>;

@@ -5,6 +5,7 @@ import {
   ViMeaningStatusSchema,
   VocabularySourceContextSchema,
 } from './vocabulary.js';
+import { OcrProvenanceSchema } from './ocr.js';
 
 export const SrsCardTypeSchema = z.enum([
   'kanji-to-meaning',
@@ -117,6 +118,8 @@ export const SrsNoteSchema = z.object({
   notes: z.string().max(2000).optional(),
   source: VocabularySourceContextSchema.optional(),
   additionalSentences: z.array(MinedSentenceSchema).max(50).optional(),
+  ocrProvenance: OcrProvenanceSchema.optional(),
+  ocrImageAttachmentId: z.string().min(1).max(128).optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   createdAt: z.string().min(1).max(64),
   updatedAt: z.string().min(1).max(64),

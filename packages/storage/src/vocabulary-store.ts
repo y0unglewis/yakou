@@ -90,6 +90,9 @@ export async function saveVocabulary(
     notes: input.notes,
     tags: [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))],
     source: input.source,
+    additionalSentences: input.additionalSentences,
+    ocrProvenance: input.ocrProvenance,
+    ocrImageAttachmentId: input.ocrImageAttachmentId,
     createdAt: now,
     updatedAt: now,
   };
@@ -131,6 +134,10 @@ export async function updateVocabulary(
       ...(patch.additionalSentences !== undefined
         ? { additionalSentences: patch.additionalSentences }
         : {}),
+      ...(patch.ocrProvenance !== undefined ? { ocrProvenance: patch.ocrProvenance } : {}),
+      ...(patch.ocrImageAttachmentId !== undefined
+        ? { ocrImageAttachmentId: patch.ocrImageAttachmentId ?? undefined }
+        : {}),
       updatedAt: nowIso,
     };
 
@@ -166,7 +173,13 @@ export async function updateVocabulary(
 export async function deleteVocabulary(db: YakouDatabase, id: string): Promise<boolean> {
   const existing = await db.vocabulary.get(id);
   if (!existing) return false;
-  await db.vocabulary.delete(id);
+  await db.transaction('rw', [db.vocabulary, db.ocrAttachments], async () => {
+    await db.vocabulary.delete(id);
+    const linked = await db.ocrAttachments.where('vocabularyId').equals(id).toArray();
+    if (linked.length > 0) {
+      await db.ocrAttachments.bulkDelete(linked.map((a) => a.id));
+    }
+  });
   return true;
 }
 

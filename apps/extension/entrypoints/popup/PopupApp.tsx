@@ -87,6 +87,19 @@ export function PopupApp() {
     }
   };
 
+  const handleStartScreenshotOcr = async () => {
+    if (!activeTabId) {
+      setStatusMsg('Trang hiện tại không hỗ trợ chụp vùng OCR.');
+      return;
+    }
+    const res = await sendMsg({ type: 'START_SCREENSHOT_OCR', tabId: activeTabId });
+    if (res.ok) {
+      window.close();
+    } else {
+      setStatusMsg(res.error);
+    }
+  };
+
   const handleToggleOrigin = async () => {
     if (!activeOrigin) return;
     const next = !originEnabled;
@@ -231,15 +244,28 @@ export function PopupApp() {
       </header>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <button
-          type="button"
-          className="yk-btn yk-btn-primary"
-          onClick={() => void handleEnableTab()}
-          disabled={!activeTabId}
-          data-testid="popup-enable-tab-btn"
-        >
-          {t.enableOnTab}
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className="yk-btn yk-btn-primary"
+            style={{ flex: 1 }}
+            onClick={() => void handleEnableTab()}
+            disabled={!activeTabId}
+            data-testid="popup-enable-tab-btn"
+          >
+            {t.enableOnTab}
+          </button>
+          <button
+            type="button"
+            className="yk-btn"
+            onClick={() => void handleStartScreenshotOcr()}
+            disabled={!activeTabId}
+            title="Chụp một vùng màn hình và nhận dạng tiếng Nhật cục bộ"
+            data-testid="popup-screenshot-ocr-btn"
+          >
+            {t.screenshotOcrAction}
+          </button>
+        </div>
 
         {activeOrigin ? (
           <label

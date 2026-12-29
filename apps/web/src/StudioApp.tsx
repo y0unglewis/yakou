@@ -66,8 +66,19 @@ const LearnWorkspace = lazy(() =>
 const ReaderWorkspace = lazy(() =>
   import('./ReaderWorkspace.js').then((m) => ({ default: m.ReaderWorkspace })),
 );
+const MangaWorkspace = lazy(() =>
+  import('./MangaWorkspace.js').then((m) => ({ default: m.MangaWorkspace })),
+);
 
-type StudioTab = 'dictionary' | 'translate' | 'reader' | 'learn' | 'lexicon' | 'transfer' | 'settings';
+type StudioTab =
+  | 'dictionary'
+  | 'translate'
+  | 'reader'
+  | 'manga'
+  | 'learn'
+  | 'lexicon'
+  | 'transfer'
+  | 'settings';
 
 const SAMPLE_QUERIES = ['諦める', '食べませんでした', '相変わらず', '美しくなかった', '夜行'];
 
@@ -410,6 +421,14 @@ export function StudioApp() {
           </button>
           <button
             type="button"
+            className={tab === 'manga' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
+            onClick={() => setTab('manga')}
+            data-testid="nav-manga"
+          >
+            <span>{t.navManga}</span>
+          </button>
+          <button
+            type="button"
             className={tab === 'learn' ? 'yk-studio-nav-btn is-active' : 'yk-studio-nav-btn'}
             onClick={() => setTab('learn')}
             data-testid="nav-learn"
@@ -581,6 +600,27 @@ export function StudioApp() {
               onSelectDeckId={setSelectedDeckId}
               focusMode={focusMode}
               onToggleFocusMode={setFocusMode}
+              onRefreshAll={refreshLexicon}
+              onNotice={(msg) => {
+                setErrorMsg(null);
+                setNotice(msg);
+              }}
+              onError={(msg) => {
+                setNotice(null);
+                setErrorMsg(msg);
+              }}
+            />
+          ) : null}
+
+          {tab === 'manga' ? (
+            <MangaWorkspace
+              db={dbRef.current}
+              dictEngine={dictRef.current}
+              locale={settings.locale}
+              decks={decks}
+              selectedDeckId={selectedDeckId}
+              onSelectDeckId={setSelectedDeckId}
+              savedKeys={savedKeys}
               onRefreshAll={refreshLexicon}
               onNotice={(msg) => {
                 setErrorMsg(null);
@@ -994,10 +1034,10 @@ export function StudioApp() {
                 </div>
                 <div className="yk-entry-card">
                   <strong>Yakou Manga (OCR)</strong>
-                  <span className="yk-badge" style={{ width: 'fit-content' }}>
-                    Phase 5 · Dự kiến
+                  <span className="yk-badge yk-badge-saved" style={{ width: 'fit-content' }}>
+                    Phase 5 · Hoàn tất
                   </span>
-                  <div className="yk-provenance">Nhận diện chữ Nhật (OCR) trên ảnh và manga.</div>
+                  <div className="yk-provenance">Nhận diện chữ Nhật (OCR) ngang/dọc cục bộ trên ảnh và vùng chụp màn hình bằng Tesseract.js.</div>
                 </div>
               </div>
             </div>

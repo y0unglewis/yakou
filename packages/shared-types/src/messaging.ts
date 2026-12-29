@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CreateVocabularyInputSchema } from './vocabulary.js';
 import { YakouSettingsSchema } from './settings.js';
 import { TranslationTargetLanguageSchema } from './translation.js';
+import { OcrCropRectSchema } from './ocr.js';
 
 export const RuntimeMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('PING') }).strict(),
@@ -113,6 +114,29 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('LIST_GEMINI_MODELS') }).strict(),
+  // --- Phase 5 Screenshot OCR RPCs ---
+  z
+    .object({
+      type: z.literal('START_SCREENSHOT_OCR'),
+      tabId: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('COMPLETE_SCREENSHOT_OCR'),
+      captureToken: z.string().min(16).max(128),
+      rect: OcrCropRectSchema,
+      pageUrl: z.string().min(1).max(2048),
+      pageTitle: z.string().max(300).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('CANCEL_SCREENSHOT_OCR'),
+      captureToken: z.string().min(16).max(128).optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('CONSUME_PENDING_OCR_CROP') }).strict(),
 ]);
 
 export type RuntimeMessage = z.infer<typeof RuntimeMessageSchema>;
@@ -123,6 +147,8 @@ export const TRUSTED_ONLY_MESSAGE_TYPES = new Set<RuntimeMessage['type']>([
   'GET_GEMINI_KEY_STATUS',
   'TEST_GEMINI_CONNECTION',
   'LIST_GEMINI_MODELS',
+  'START_SCREENSHOT_OCR',
+  'CONSUME_PENDING_OCR_CROP',
 ]);
 
 export interface RuntimeErrorResponse {

@@ -24,6 +24,9 @@ export default defineConfig({
           if (id.includes('node_modules/fflate') || id.includes('node_modules/fast-xml-parser')) {
             return 'vendor-epub';
           }
+          if (id.includes('node_modules/tesseract.js')) {
+            return 'vendor-tesseract';
+          }
           return undefined;
         },
       },

@@ -38,6 +38,8 @@ data/raw/
 data/compiled/
 apps/extension/public/dictionary/
 apps/web/public/dictionary/
+apps/extension/public/ocr/
+apps/web/public/ocr/
 
 # OS and editors
 .DS_Store

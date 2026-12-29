@@ -1,4 +1,5 @@
 import { ShardedDictionaryEngine } from '@yakou/dictionary';
+import { mapViewportRectToBitmap } from '@yakou/ocr-engine';
 import {
   DEFAULT_YAKOU_SETTINGS,
   RuntimeMessageSchema,
@@ -33,9 +34,100 @@ import {
 } from '@yakou/translation-engine';
 
 const OVERLAY_SCRIPT_FILE = 'content-scripts/yakou-overlay.js';
+const CROPPER_SCRIPT_FILE = 'content-scripts/yakou-cropper.js';
 const DYNAMIC_SCRIPT_PREFIX = 'yakou-origin-';
 const GEMINI_SESSION_KEY_NAME = 'yakou_gemini_session_key';
+const PENDING_OCR_CROP_SESSION_KEY = 'yakou_pending_ocr_crop';
 const GEMINI_HOST_PATTERN = `${GEMINI_API_ORIGIN}/*`;
+const CAPTURE_TOKEN_TTL_MS = 120_000;
+const MAX_SESSION_CROP_BYTES = 1_800_000;
+
+interface PendingOcrCapture {
+  tabId: number;
+  windowId: number;
+  url: string;
+  token: string;
+  createdAt: number;
+}
+
+interface PendingOcrCropPayload {
+  dataUrl: string;
+  mimeType: 'image/png' | 'image/jpeg';
+  width: number;
+  height: number;
+  byteLength: number;
+  pageUrl: string;
+  pageTitle?: string;
+  capturedAt: string;
+}
+
+function generateCaptureToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function isCapturableWebUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  // Block Chrome Web Store and Google extension gallery where injection/capture is forbidden
+  if (host === 'chromewebstore.google.com') return false;
+  if (host === 'chrome.google.com' && parsed.pathname.startsWith('/webstore')) return false;
+  if (host === 'microsoftedge.microsoft.com' && parsed.pathname.startsWith('/addons')) return false;
+  return true;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `data:${blob.type};base64,${btoa(binary)}`;
+}
+
+async function cropCapturedTabImage(
+  fullDataUrl: string,
+  rect: Parameters<typeof mapViewportRectToBitmap>[0],
+): Promise<{ dataUrl: string; mimeType: 'image/png' | 'image/jpeg'; width: number; height: number; byteLength: number }> {
+  const fetched = await fetch(fullDataUrl);
+  const fullBlob = await fetched.blob();
+  const bitmap = await createImageBitmap(fullBlob);
+  try {
+    const px = mapViewportRectToBitmap(rect, bitmap.width, bitmap.height);
+    const maxEdge = 2400;
+    const scale = Math.min(1, maxEdge / Math.max(px.width, px.height));
+    const outW = Math.max(1, Math.round(px.width * scale));
+    const outH = Math.max(1, Math.round(px.height * scale));
+    const canvas = new OffscreenCanvas(outW, outH);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to initialize OffscreenCanvas for screenshot crop.');
+    ctx.drawImage(bitmap, px.x, px.y, px.width, px.height, 0, 0, outW, outH);
+
+    let cropBlob = await canvas.convertToBlob({ type: 'image/png' });
+    let mimeType: 'image/png' | 'image/jpeg' = 'image/png';
+    if (cropBlob.size > MAX_SESSION_CROP_BYTES) {
+      cropBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+      mimeType = 'image/jpeg';
+    }
+    if (cropBlob.size > MAX_SESSION_CROP_BYTES) {
+      throw new Error('Vùng ảnh chụp quá lớn. Hãy chọn vùng nhỏ hơn.');
+    }
+    const dataUrl = await blobToDataUrl(cropBlob);
+    return { dataUrl, mimeType, width: outW, height: outH, byteLength: cropBlob.size };
+  } finally {
+    // Discard full bitmap immediately after cropping
+    bitmap.close();
+  }
+}
 
 function toScriptId(origin: string): string {
   const safe = origin.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 64);
@@ -65,6 +157,19 @@ export default defineBackground(() => {
 
   const db = createYakouDatabase('yakou_extension_db');
   const activeControllers = new Map<string, AbortController>();
+  let pendingCapture: PendingOcrCapture | null = null;
+
+  // Cancel any armed screenshot capture if the target tab closes or navigates away
+  chrome.tabs.onRemoved?.addListener((tabId) => {
+    if (pendingCapture && pendingCapture.tabId === tabId) {
+      pendingCapture = null;
+    }
+  });
+  chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => {
+    if (pendingCapture && pendingCapture.tabId === tabId && changeInfo.url) {
+      pendingCapture = null;
+    }
+  });
 
   const dictEngine = new ShardedDictionaryEngine({
     loadJson: async (relativePath: string) => {
@@ -109,7 +214,10 @@ export default defineBackground(() => {
   const quota = new QuotaManager(new DexieQuotaUsageStore(db));
   const orchestrator = new TranslationOrchestrator({ registry, cache, quota });
 
-  async function handleMessage(msg: RuntimeMessage): Promise<RuntimeResponse> {
+  async function handleMessage(
+    msg: RuntimeMessage,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<RuntimeResponse> {
     switch (msg.type) {
       case 'PING':
         return { ok: true, data: { status: 'ready', version: '0.2.1' } };
@@ -430,6 +538,139 @@ export default defineBackground(() => {
         const models = await geminiProvider.listModels(key);
         return { ok: true, data: { models } };
       }
+
+      // --- Phase 5 Screenshot OCR RPCs ---
+      case 'START_SCREENSHOT_OCR': {
+        const tab = await chrome.tabs.get(msg.tabId);
+        if (!tab.id || !tab.windowId || !isCapturableWebUrl(tab.url)) {
+          return {
+            ok: false,
+            code: 'FORBIDDEN',
+            error: 'Không thể chụp vùng OCR trên trang nội bộ trình duyệt hoặc trang bị hạn chế.',
+          };
+        }
+        const token = generateCaptureToken();
+        pendingCapture = {
+          tabId: tab.id,
+          windowId: tab.windowId,
+          url: tab.url!,
+          token,
+          createdAt: Date.now(),
+        };
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: (t: string) => {
+              (globalThis as unknown as { __yakouOcrCaptureToken?: string }).__yakouOcrCaptureToken = t;
+            },
+            args: [token],
+          });
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: [CROPPER_SCRIPT_FILE],
+          });
+        } catch (err) {
+          pendingCapture = null;
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Không thể bật bộ chọn vùng trên tab này.',
+          };
+        }
+        return { ok: true, data: { started: true, tabId: tab.id } };
+      }
+
+      case 'CANCEL_SCREENSHOT_OCR': {
+        if (pendingCapture) {
+          const matchesToken = !msg.captureToken || pendingCapture.token === msg.captureToken;
+          const matchesTab = sender.tab?.id === undefined || sender.tab.id === pendingCapture.tabId;
+          if (matchesToken && matchesTab) {
+            pendingCapture = null;
+          }
+        }
+        return { ok: true, data: { cancelled: true } };
+      }
+
+      case 'COMPLETE_SCREENSHOT_OCR': {
+        const armed = pendingCapture;
+        if (!armed) {
+          return {
+            ok: false,
+            code: 'FORBIDDEN',
+            error: 'Không có phiên chụp OCR nào đang hoạt động.',
+          };
+        }
+        if (Date.now() - armed.createdAt > CAPTURE_TOKEN_TTL_MS) {
+          pendingCapture = null;
+          return {
+            ok: false,
+            code: 'EXPIRED',
+            error: 'Phiên chọn vùng OCR đã hết hạn. Vui lòng thử lại.',
+          };
+        }
+        if (
+          msg.captureToken !== armed.token ||
+          !sender.tab?.id ||
+          sender.tab.id !== armed.tabId
+        ) {
+          return {
+            ok: false,
+            code: 'FORBIDDEN',
+            error: 'Yêu cầu chụp ảnh không khớp với tab hoặc mã phiên đã cấp.',
+          };
+        }
+
+        // Consume token immediately so it can never be replayed
+        pendingCapture = null;
+
+        const activeTabs = await chrome.tabs.query({ active: true, windowId: armed.windowId });
+        const currentTab = activeTabs[0];
+        if (
+          !currentTab ||
+          currentTab.id !== armed.tabId ||
+          !isCapturableWebUrl(currentTab.url) ||
+          new URL(currentTab.url!).origin !== new URL(armed.url).origin
+        ) {
+          return {
+            ok: false,
+            code: 'TAB_CHANGED',
+            error: 'Tab hoặc trang web đã thay đổi trước khi chụp. Đã hủy OCR để bảo vệ quyền riêng tư.',
+          };
+        }
+
+        let fullDataUrl: string;
+        try {
+          fullDataUrl = await chrome.tabs.captureVisibleTab(armed.windowId, { format: 'png' });
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'captureVisibleTab thất bại.',
+          };
+        }
+
+        const cropped = await cropCapturedTabImage(fullDataUrl, msg.rect);
+        // Clear local reference immediately after crop
+        fullDataUrl = '';
+
+        const payload: PendingOcrCropPayload = {
+          ...cropped,
+          pageUrl: isCapturableWebUrl(msg.pageUrl) ? msg.pageUrl : armed.url,
+          pageTitle: msg.pageTitle?.slice(0, 300),
+          capturedAt: new Date().toISOString(),
+        };
+        await chrome.storage.session.set({ [PENDING_OCR_CROP_SESSION_KEY]: payload });
+        const ocrUrl = chrome.runtime.getURL('options.html#ocr');
+        await chrome.tabs.create({ url: ocrUrl });
+        return { ok: true, data: { captured: true, width: cropped.width, height: cropped.height } };
+      }
+
+      case 'CONSUME_PENDING_OCR_CROP': {
+        const stored = await chrome.storage.session.get(PENDING_OCR_CROP_SESSION_KEY);
+        const payload = (stored[PENDING_OCR_CROP_SESSION_KEY] ?? null) as PendingOcrCropPayload | null;
+        if (payload) {
+          await chrome.storage.session.remove(PENDING_OCR_CROP_SESSION_KEY);
+        }
+        return { ok: true, data: payload };
+      }
     }
   }
 
@@ -463,7 +704,7 @@ export default defineBackground(() => {
       }
     }
 
-    handleMessage(parsed.data)
+    handleMessage(parsed.data, sender)
       .then((res) => sendResponse(res))
       .catch((err) => {
         const rawErr = err instanceof Error ? err.message : 'Internal background error.';

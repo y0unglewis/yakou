@@ -14,6 +14,7 @@
     "dict:fetch": "node scripts/dictionary/fetch-sources.mjs",
     "dict:build": "node scripts/dictionary/build-dictionary.mjs",
     "dict:build:seed": "node scripts/dictionary/build-dictionary.mjs --seed-only",
+    "ocr:sync": "node scripts/sync-ocr-assets.mjs",
     "icons:generate": "node scripts/generate-icons.mjs",
     "typecheck": "node scripts/run-workspaces.mjs typecheck",
     "lint": "eslint .",
@@ -26,6 +27,7 @@
     "build:web": "node -e \"import('node:child_process').then(({spawnSync})=>{const r=spawnSync(process.execPath,['node_modules/vite/bin/vite.js','build'],{cwd:'apps/web',stdio:'inherit'});process.exit(r.status??1)})\"",
     "build": "node scripts/run-workspaces.mjs build",
     "bench:dict": "node scripts/benchmark-dictionary.mjs",
+    "bench:ocr": "node scripts/benchmark-ocr.mjs",
     "scan:secrets": "node scripts/scan-secrets.mjs"
   },
   "devDependencies": {

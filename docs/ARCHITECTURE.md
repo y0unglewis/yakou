@@ -4,7 +4,7 @@
 
 Yakou uses a `pnpm` workspaces monorepo with strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `verbatimModuleSyntax`).
 
-Active packages (Phase 0–4):
+Active packages (Phase 0–5):
 
 - `@yakou/shared-types`: Data models, Zod runtime/import schemas, strict sender guard (`sender-guard.ts`), translation contracts, SRS/FSRS/Anki backup schemas (`srs.ts`), and localization bundles (`vi` default, `en`, `ja`).
 - `@yakou/japanese-engine`: Text normalization (NFKC, katakana↔hiragana), rule-based morphological deinflector with POS bitmask chaining, kanji/okurigana furigana alignment, sentence-vs-word classification, and longest-match local tokenizer.
@@ -12,12 +12,13 @@ Active packages (Phase 0–4):
 - `@yakou/translation-engine`: Modular Hybrid Translation Engine (`ChromeBuiltInProvider`, `GeminiProvider`, `TranslationOrchestrator`, `TranslationCache`, `QuotaManager`, `RequestDeduplicator`). See [TRANSLATION_ARCHITECTURE.md](TRANSLATION_ARCHITECTURE.md).
 - `@yakou/srs-engine`: Modular local-first FSRS scheduling & Anki interoperability package built on `ts-fsrs` v5.4.2 (MIT license): 7 independent card types, cloze generation, typed answer checking, study queue with subdecks & daily limits, timezone/rollover-aware day keys, 13-field Anki TSV/CSV import/export + Yakou template, and 14-day learning analytics.
 - `@yakou/reader-engine`: Local-first Japanese reading engine supporting plain text/paste/extension-transfer and DRM-free EPUB3/EPUB2 archives (`fflate` + `fast-xml-parser`, MIT), aggressive HTML/script/external-resource sanitization, DRM & ZIP-bomb & path-traversal rejection, incremental chapter tokenization with bounded caches, adaptive furigana, approximate vocabulary coverage, and in-document search.
-- `@yakou/storage`: Dexie IndexedDB layer with explicit `v1 -> v2 -> v3 -> v4 -> v5` migrations (`vocabulary`, `settings`, `authorizedOrigins`, `translationCache`, `translationUsage`, `decks`, `srsNotes`, `srsCards`, `reviewLogs`, `studySessions`, `readerDocuments`, `readerChapters`, `readerBookmarks`, `readerWordOverrides`, `readerSessions`), normalized duplicate prevention, multi-sentence mining without duplicating notes, transactional reviews/undo, and versioned JSON backups.
+- `@yakou/ocr-engine`: Local-only Japanese OCR package built on `tesseract.js` v7.0.0 (`Apache-2.0`), `tesseract.js-core` v7.0.0 (`Apache-2.0`), and `@tesseract.js-data/jpn` + `@tesseract.js-data/jpn_vert` v1.0.0 (`4.0.0_best_int`, `MIT`). Magic-byte + header-dimension validation before decoding, viewport-to-bitmap DPR coordinate mapping, non-mutating RGBA preprocessing, validated `auto` orientation heuristic, Japanese whitespace cleanup + CER evaluation, SHA-256 asset manifest verification, lazy single-worker lifecycle, and `AbortSignal` cancellation.
+- `@yakou/storage`: Dexie IndexedDB layer with explicit `v1 -> v2 -> v3 -> v4 -> v5 -> v6` migrations (`vocabulary`, `settings`, `authorizedOrigins`, `translationCache`, `translationUsage`, `decks`, `srsNotes`, `srsCards`, `reviewLogs`, `studySessions`, `readerDocuments`, `readerChapters`, `readerBookmarks`, `readerWordOverrides`, `readerSessions`, `ocrAttachments`), normalized duplicate prevention, multi-sentence mining without duplicating notes, optional user-consented OCR image attachments (`<= 512 KB`), transactional reviews/undo, and versioned JSON backups.
 - `@yakou/ui`: Shared visual tokens (`Midnight #101C2B`, `Night Blue #243B53`, `Moon Mist #8196AC`, `Moonlight #E9D7AD`, `Ivory #F3EFE6`) and XSS-safe React components (no `dangerouslySetInnerHTML` or `innerHTML`).
 
 ### Planned Future Packages (Not Scaffolded Yet)
 
-- `@yakou/ocr`: Local/offline Japanese OCR for screenshots & manga (Phase 5).
+- None currently required for Phase 5; future AnkiConnect/APKG adapters may live in `@yakou/srs-engine`.
 
 ## Extension vs Web Origin Separation
 

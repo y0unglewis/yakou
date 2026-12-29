@@ -17,6 +17,8 @@ export default tseslint.config(
       'data/compiled/**',
       'apps/extension/public/dictionary/**',
       'apps/web/public/dictionary/**',
+      'apps/extension/public/ocr/**',
+      'apps/web/public/ocr/**',
     ],
   },
   js.configs.recommended,

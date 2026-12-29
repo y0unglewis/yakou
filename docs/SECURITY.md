@@ -9,7 +9,7 @@
   - `validateExtensionRuntimeSender(sender, chrome.runtime.id)` verifies `sender.id` and restricts `sender.url` protocol to `http:`, `https:`, or `chrome-extension:`.
   - `validateTrustedExtensionSender(sender, chrome.runtime.id)` enforces exact `sender.id`, exact `chrome-extension:` protocol, exact `hostname`/`host` match (empty port/username/password), exact `sender.origin` match when present, strict pathname allowlist (`['/options.html', '/popup.html']`), and top-level frame (`frameId === 0 || frameId === undefined`). Never relies on URL prefix matching or `sender.tab` alone.
   - Every payload is validated against `RuntimeMessageSchema` (Zod discriminated union with strict keys and bounded lengths). No arbitrary cross-origin fetch proxy exists.
-- **No unsafe HTML or remote code**: ESLint blocks `eval`, `new Function`, `innerHTML`, `outerHTML`, and `dangerouslySetInnerHTML`. CSP is `script-src 'self'; object-src 'self';`.
+- **No unsafe HTML or remote code**: ESLint blocks `eval`, `new Function`, `innerHTML`, `outerHTML`, and `dangerouslySetInnerHTML`. CSP is `script-src 'self' 'wasm-unsafe-eval'; object-src 'self';` (minimum policy required for bundled Tesseract.js WebAssembly OCR — no general `unsafe-eval` or remote scripts).
 - **Untrusted URL defense**: Export/import and rendered source links allow only `http://` and `https://` (`isSafeHttpUrl`). `javascript:` and `data:` URIs are rejected and rendered as plain text.
 - **Sensitive input guard**: Text selection ignores `input` (`password`, `email`, `tel`, `number`, `hidden`, sensitive `autocomplete`), `textarea`, `contenteditable`, and Yakou's own host element.
 - **Export safety**: JSON exports explicitly omit settings, cache, usage, and credentials, and reject any payload containing secret-like keys (`apiKey`, `geminiKey`, `secret`, `token`, `credentials`, `password`).
@@ -25,3 +25,15 @@
 - Privacy-aware cache: revoked `externalAiConsent` or removed Gemini credentials block serving cached Gemini entries.
 - `redactSecrets()` strips API keys, `x-goog-api-key` headers, and `?key=` parameters from errors.
 - Selected text and optional context are wrapped in `<source_text>`/`<context>` delimiters and require explicit consent toggles before external transmission.
+
+## Phase 5 Local OCR & Screenshot Capture Controls (Implemented)
+
+- **Zero remote executable OCR code**: `worker.min.js`, LSTM `.wasm.js` cores, and `jpn`/`jpn_vert` traineddata files are synced reproducibly from lockfile-pinned npm packages (`scripts/sync-ocr-assets.mjs`) into local `public/ocr/` directories with SHA-256 checksums verified via `ocr-manifest.json` before worker initialization.
+- **No `tesseract.js` postinstall execution**: `pnpm-workspace.yaml` explicitly sets `tesseract.js: false` under `allowBuilds`.
+- **Screenshot authorization & anti-replay**: `START_SCREENSHOT_OCR` and `CONSUME_PENDING_OCR_CROP` are restricted to trusted extension pages via `TRUSTED_ONLY_MESSAGE_TYPES`. `COMPLETE_SCREENSHOT_OCR` requires a single-use CSPRNG `captureToken` (delivered strictly inside the content script's isolated world and immediately deleted), matching `sender.tab.id`, matching active tab origin, and a 120s TTL; cancels automatically on Escape, `pagehide`, `visibilitychange`, tab close, or navigation.
+- **Restricted page blocking**: Blocks `chrome://`, `edge://`, `about:`, `file://`, `chrome-extension://`, and Chrome Web Store / Edge Add-ons hosts.
+- **No full screenshot retention**: The full visible-tab bitmap is cropped locally via `OffscreenCanvas` and immediately closed/discarded; cropped handoff data in `chrome.storage.session` (`TRUSTED_CONTEXTS`) is read-once and immediately deleted.
+- **Image import safety**: `validateImageBuffer()` verifies PNG/JPEG/WebP magic bytes and header dimensions (`<= 20 MB`, `<= 12,000 px`, `<= 40 MP`) before decoding. Preprocessing caps outputs at `8 MP` / `4096 px`.
+- **Optional local image attachments**: Default OFF; explicit user consent required; capped at `512 KB`, stored locally in Dexie `ocrAttachments`, deletable independently or cascaded on vocabulary deletion, and never included in credential/TSV exports.
+- **No Gemini Vision**: Zero image uploads to external AI services; `apps/web` has no Gemini API key input.
+- **EPUB off-main-thread isolation**: `apps/web/src/workers/epub.worker.ts` executes `parseEpubArchive` off the main UI thread with transferable `ArrayBuffer` and a hard 30s termination timeout.

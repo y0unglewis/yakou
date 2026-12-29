@@ -1,6 +1,7 @@
-const SHELL_CACHE = 'yakou-shell-v2';
+const SHELL_CACHE = 'yakou-shell-v3';
 const DICT_CACHE = 'yakou-dict-v2';
-const ACTIVE_CACHES = new Set([SHELL_CACHE, DICT_CACHE]);
+const OCR_CACHE = 'yakou-ocr-v1';
+const ACTIVE_CACHES = new Set([SHELL_CACHE, DICT_CACHE, OCR_CACHE]);
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon/32.png', '/icon/128.png'];
 
 self.addEventListener('install', (event) => {
@@ -58,17 +59,26 @@ self.addEventListener('fetch', (event) => {
   if (
     req.mode === 'navigate' ||
     url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/dictionary/manifest.json'
+    url.pathname === '/dictionary/manifest.json' ||
+    url.pathname === '/ocr/ocr-manifest.json'
   ) {
-    event.respondWith(
-      networkFirst(req, url.pathname.startsWith('/dictionary/') ? DICT_CACHE : SHELL_CACHE),
-    );
+    const cacheName = url.pathname.startsWith('/dictionary/')
+      ? DICT_CACHE
+      : url.pathname.startsWith('/ocr/')
+        ? OCR_CACHE
+        : SHELL_CACHE;
+    event.respondWith(networkFirst(req, cacheName));
     return;
   }
 
-  // Cache-first for dictionary shards, bloom filter, and hashed assets
+  // Cache-first for dictionary shards, bloom filter, and OCR worker/WASM/model assets
   if (url.pathname.startsWith('/dictionary/')) {
     event.respondWith(cacheFirst(req, DICT_CACHE));
+    return;
+  }
+
+  if (url.pathname.startsWith('/ocr/')) {
+    event.respondWith(cacheFirst(req, OCR_CACHE));
     return;
   }
 

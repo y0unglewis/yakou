@@ -12,6 +12,7 @@ const PACKAGES = [
   'packages/translation-engine',
   'packages/srs-engine',
   'packages/reader-engine',
+  'packages/ocr-engine',
   'packages/storage',
   'packages/ui',
 ];

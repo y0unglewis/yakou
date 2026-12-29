@@ -22,8 +22,9 @@ import {
 } from '@yakou/storage';
 import { VocabularyManagerView } from '@yakou/ui';
 import { TranslationSettingsPanel } from './TranslationSettingsPanel.js';
+import { OcrCapturePanel } from './OcrCapturePanel.js';
 
-type TabId = 'lexicon' | 'translation' | 'transfer' | 'settings';
+type TabId = 'lexicon' | 'ocr' | 'translation' | 'transfer' | 'settings';
 
 function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
   if (pref === 'light') return 'light';
@@ -35,9 +36,12 @@ function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
 
 export function OptionsApp() {
   const [db] = useState(() => createYakouDatabase('yakou_extension_db'));
-  const [tab, setTab] = useState<TabId>(() =>
-    typeof location !== 'undefined' && location.hash === '#translation' ? 'translation' : 'lexicon',
-  );
+  const [tab, setTab] = useState<TabId>(() => {
+    if (typeof location === 'undefined') return 'lexicon';
+    if (location.hash === '#translation') return 'translation';
+    if (location.hash === '#ocr') return 'ocr';
+    return 'lexicon';
+  });
   const [settings, setSettings] = useState<YakouSettings>(DEFAULT_YAKOU_SETTINGS);
   const [items, setItems] = useState<VocabularyItem[]>([]);
   const [manifest, setManifest] = useState<DictionaryManifest | null>(null);
@@ -175,6 +179,7 @@ export function OptionsApp() {
             {(
               [
                 ['lexicon', `${t.navLexicon} (${items.length})`],
+                ['ocr', 'OCR'],
                 ['translation', t.navTranslate],
                 ['transfer', t.navTransfer],
                 ['settings', t.navSettings],
@@ -214,6 +219,10 @@ export function OptionsApp() {
             onUpdate={handleUpdateVocab}
             onDelete={handleDeleteVocab}
           />
+        ) : null}
+
+        {tab === 'ocr' ? (
+          <OcrCapturePanel db={db} settings={settings} onSaved={refresh} />
         ) : null}
 
         {tab === 'translation' ? (

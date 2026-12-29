@@ -517,3 +517,54 @@ body,
     padding: 20px 16px 48px;
   }
 }
+
+/* --- Phase 5: Manga Studio & Local OCR --- */
+.yk-manga-toolbar {
+  padding: 10px 12px;
+  background: var(--yk-bg-elevated);
+  border: 1px solid var(--yk-border);
+  border-radius: var(--yk-radius-md);
+}
+
+.yk-manga-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.yk-manga-stage {
+  background: var(--yk-bg-elevated);
+  border: 1px dashed var(--yk-border);
+  border-radius: var(--yk-radius-md);
+  min-height: 360px;
+  max-height: 70vh;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  position: relative;
+}
+
+.yk-manga-stage.is-dragging {
+  border-color: var(--yk-accent);
+  background: rgba(233, 215, 173, 0.08);
+}
+
+.yk-manga-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .yk-manga-layout {
+    grid-template-columns: 1fr;
+  }
+  .yk-manga-stage {
+    min-height: 260px;
+    max-height: 55vh;
+  }
+}

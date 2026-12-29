@@ -41,6 +41,7 @@ import {
   searchDocumentChapters,
   shouldShowFurigana,
   type DocumentSearchResult,
+  type ParsedReaderDocument,
   type ReaderToken,
   type TokenKnowledgeStatus,
 } from '@yakou/reader-engine';
@@ -64,6 +65,65 @@ import {
   type YakouDatabase,
 } from '@yakou/storage';
 import { DictionaryResultView, makeCandidateKey } from '@yakou/ui';
+
+const EPUB_WORKER_TIMEOUT_MS = 30_000;
+
+async function parseEpubOffMainThread(
+  arrayBuffer: ArrayBuffer,
+  fallbackTitle: string,
+): Promise<ParsedReaderDocument> {
+  if (typeof Worker === 'undefined') {
+    return parseEpubArchive(new Uint8Array(arrayBuffer), fallbackTitle);
+  }
+  return new Promise<ParsedReaderDocument>((resolve, reject) => {
+    let worker: Worker | null = null;
+    let settled = false;
+    const reqId = `epub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (worker) {
+        worker.terminate();
+        worker = null;
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('EPUB parsing timed out after 30s (file may be malformed or too complex).'));
+    }, EPUB_WORKER_TIMEOUT_MS);
+
+    try {
+      worker = new Worker(new URL('./workers/epub.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (
+        ev: MessageEvent<
+          | { id: string; ok: true; document: ParsedReaderDocument }
+          | { id: string; ok: false; error: string }
+        >,
+      ) => {
+        if (settled || ev.data?.id !== reqId) return;
+        settled = true;
+        cleanup();
+        if (ev.data.ok) resolve(ev.data.document);
+        else reject(new Error(ev.data.error));
+      };
+      worker.onerror = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(err.message || 'EPUB worker failed unexpectedly.'));
+      };
+      worker.postMessage({ id: reqId, buffer: arrayBuffer, fallbackTitle }, [arrayBuffer]);
+    } catch (err) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
+}
 
 export interface ReaderWorkspaceProps {
   db: YakouDatabase;
@@ -405,9 +465,10 @@ export function ReaderWorkspace(props: ReaderWorkspaceProps) {
   const handleImportEpub = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const fallbackTitle = file.name.replace(/\.epub$/i, '');
     try {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const parsed = parseEpubArchive(buf, file.name.replace(/\.epub$/i, ''));
+      const arrayBuffer = await file.arrayBuffer();
+      const parsed = await parseEpubOffMainThread(arrayBuffer, fallbackTitle);
       const saved = await saveReaderDocument(db, parsed);
       await refreshLibrary();
       onNotice(`Đã nhập EPUB "${saved.title}" (${saved.chapterCount} chương).`);

@@ -103,6 +103,13 @@ export interface YakouMessages {
   sendToReader: string;
   markKnown: string;
   markUnknown: string;
+  navManga: string;
+  screenshotOcrAction: string;
+  ocrHorizontal: string;
+  ocrVertical: string;
+  ocrAuto: string;
+  runOcrAction: string;
+  cancelOcrAction: string;
 }
 
 const VI_MESSAGES: YakouMessages = {
@@ -210,6 +217,13 @@ const VI_MESSAGES: YakouMessages = {
   sendToReader: 'Gửi sang Reader',
   markKnown: 'Đánh dấu đã biết',
   markUnknown: 'Đánh dấu chưa biết',
+  navManga: 'Manga & OCR',
+  screenshotOcrAction: 'Chụp vùng OCR',
+  ocrHorizontal: 'Ngang',
+  ocrVertical: 'Dọc',
+  ocrAuto: 'Tự động',
+  runOcrAction: 'Nhận dạng OCR',
+  cancelOcrAction: 'Hủy OCR',
 };
 
 const EN_MESSAGES: YakouMessages = {
@@ -317,6 +331,13 @@ const EN_MESSAGES: YakouMessages = {
   sendToReader: 'Send to Reader',
   markKnown: 'Mark known',
   markUnknown: 'Mark unknown',
+  navManga: 'Manga & OCR',
+  screenshotOcrAction: 'Capture OCR region',
+  ocrHorizontal: 'Horizontal',
+  ocrVertical: 'Vertical',
+  ocrAuto: 'Auto',
+  runOcrAction: 'Run OCR',
+  cancelOcrAction: 'Cancel OCR',
 };
 
 const JA_MESSAGES: YakouMessages = {
@@ -424,6 +445,13 @@ const JA_MESSAGES: YakouMessages = {
   sendToReader: 'Readerへ送る',
   markKnown: '既知にする',
   markUnknown: '未知にする',
+  navManga: '漫画・OCR',
+  screenshotOcrAction: 'OCR範囲をキャプチャ',
+  ocrHorizontal: '横書き',
+  ocrVertical: '縦書き',
+  ocrAuto: '自動',
+  runOcrAction: 'OCR実行',
+  cancelOcrAction: 'OCR中止',
 };
 
 export const MESSAGES: Record<Locale, YakouMessages> = {
