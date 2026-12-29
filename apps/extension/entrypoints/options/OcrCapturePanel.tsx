@@ -25,15 +25,19 @@ import {
 } from '@yakou/shared-types';
 import {
   decodeBlobToRawRgba,
+  detectTextRegionsFromBlob,
   OCR_PRESETS,
   OcrEngineError,
   planBatchedSheets,
   preprocessImageBlobToPngBlob,
   renderBatchedSheetsCanvas,
   RETRY_PRESET_STEPS,
+  sortRegionsReadingOrder,
   TesseractOcrProvider,
   validateImageBuffer,
+  type DetectionSensitivity,
   type OcrProgressEvent,
+  type OverlayReadingMode,
 } from '@yakou/ocr-engine';
 import { saveOcrVocabulary, type YakouDatabase } from '@yakou/storage';
 import { ChromeBuiltInProvider } from '@yakou/translation-engine';
@@ -48,14 +52,43 @@ interface PendingOcrCropPayload {
   pageUrl: string;
   pageTitle?: string;
   capturedAt: string;
+  sourceTabId?: number;
+  sourceOrigin?: string;
+  cropRect?: { x: number; y: number; width: number; height: number };
+}
+
+interface ExtRegion {
+  id: string;
+  order: number;
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+  orientation: OcrOrientation;
+  source: 'manual' | 'heuristic';
+  selectedForVision: boolean;
+  userEdited?: boolean;
+  rawText: string;
+  text: string;
+  translationVi?: string;
+  translationEn?: string;
+  confidence: number | null;
+  engine?: 'tesseract.js' | 'gemini-vision';
+  model?: string;
+  uncertain?: boolean;
+  uncertaintyReason?: string;
 }
 
 interface VisionRpcResult {
   requestId: string;
   succeededItems: VisionOcrRegionItem[];
   completedSheetIndices: number[];
+  incompleteSheetIndices: number[];
   failedSheetIndices: number[];
+  unsentSheetIndices: number[];
+  missingRegionIds: string[];
   sheetErrors: Record<number, string>;
+  stoppedReason?: string;
   totalUsage: {
     promptTokens: number;
     candidatesTokens: number;
@@ -74,9 +107,47 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return res.blob();
 }
 
-async function blobToSmallAttachment(
-  blob: Blob,
-): Promise<{
+async function cropNormalizedRegion(
+  sourceBlob: Blob,
+  region: ExtRegion,
+  rotation: 0 | 90 | 180 | 270,
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const bitmap = await createImageBitmap(sourceBlob);
+  try {
+    const isRot90 = rotation === 90 || rotation === 270;
+    const baseW = isRot90 ? bitmap.height : bitmap.width;
+    const baseH = isRot90 ? bitmap.width : bitmap.height;
+    const full = document.createElement('canvas');
+    full.width = baseW;
+    full.height = baseH;
+    const fctx = full.getContext('2d');
+    if (!fctx) throw new Error('Unable to initialize canvas.');
+    fctx.save();
+    fctx.translate(baseW / 2, baseH / 2);
+    fctx.rotate((rotation * Math.PI) / 180);
+    fctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+    fctx.restore();
+
+    const sx = Math.max(0, Math.floor(region.nx * baseW));
+    const sy = Math.max(0, Math.floor(region.ny * baseH));
+    const sw = Math.max(1, Math.min(baseW - sx, Math.ceil(region.nw * baseW)));
+    const sh = Math.max(1, Math.min(baseH - sy, Math.ceil(region.nh * baseH)));
+    const crop = document.createElement('canvas');
+    crop.width = sw;
+    crop.height = sh;
+    const cctx = crop.getContext('2d');
+    if (!cctx) throw new Error('Unable to initialize crop canvas.');
+    cctx.drawImage(full, sx, sy, sw, sh, 0, 0, sw, sh);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      crop.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to crop region.'))), 'image/png');
+    });
+    return { blob, width: sw, height: sh };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function blobToSmallAttachment(blob: Blob): Promise<{
   mimeType: 'image/png' | 'image/jpeg';
   width: number;
   height: number;
@@ -138,14 +209,21 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
     type: 'screenshot' | 'local-upload';
     title?: string;
     url?: string;
+    sourceTabId?: number;
+    sourceOrigin?: string;
+    cropRect?: { x: number; y: number; width: number; height: number };
   } | null>(null);
 
-  const [presetId, setPresetId] = useState<OcrPresetId>('manga-vertical');
+  const [sensitivity, setSensitivity] = useState<DetectionSensitivity>('medium');
+  const [regions, setRegions] = useState<ExtRegion[]>([]);
+  const [activeRegionId, setActiveRegionId] = useState<string | null>(null);
+
+  const [presetId, setPresetId] = useState<OcrPresetId>('original');
   const [retryIndex, setRetryIndex] = useState(0);
-  const [orientation, setOrientation] = useState<OcrOrientation>('vertical');
+  const [orientation, setOrientation] = useState<OcrOrientation>('auto');
   const [preprocess, setPreprocess] = useState<OcrPreprocessConfig>({
     ...DEFAULT_OCR_PREPROCESS_CONFIG,
-    ...OCR_PRESETS['manga-vertical'].config,
+    ...OCR_PRESETS.original.config,
   });
 
   const [running, setRunning] = useState(false);
@@ -156,12 +234,13 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
   const [editedText, setEditedText] = useState('');
   const [confidence, setConfidence] = useState<number | null>(null);
   const [usedEngine, setUsedEngine] = useState<'tesseract.js' | 'gemini-vision'>('tesseract.js');
-  const [usedModel, setUsedModel] = useState<string>('jpn_vert');
+  const [usedModel, setUsedModel] = useState<string>('jpn');
   const [uncertain, setUncertain] = useState(false);
   const [uncertaintyReason, setUncertaintyReason] = useState<string | undefined>(undefined);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
-  const [failedVisionSheets, setFailedVisionSheets] = useState<VisionOcrRequestSheet[]>([]);
+  const [retryVisionSheets, setRetryVisionSheets] = useState<VisionOcrRequestSheet[]>([]);
   const [visionOp, setVisionOp] = useState<VisionOcrOperation>('transcribe-and-translate');
+  const [overlayMode, setOverlayMode] = useState<OverlayReadingMode>('bilingual');
 
   const [lookupRes, setLookupRes] = useState<LookupResponse | null>(null);
   const [translationRes, setTranslationRes] = useState<TranslationResult | null>(null);
@@ -199,9 +278,12 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
           type: 'screenshot',
           title: res.data.pageTitle,
           url: res.data.pageUrl,
+          sourceTabId: res.data.sourceTabId,
+          sourceOrigin: res.data.sourceOrigin,
+          cropRect: res.data.cropRect,
         });
         setNotice(
-          `Đã nhận vùng chụp (${res.data.width}×${res.data.height}px). Nhấn "${t.runOcrAction}" để nhận dạng cục bộ.`,
+          `Đã nhận vùng chụp (${res.data.width}×${res.data.height}px). Nhấn "Tự động phát hiện vùng chữ" hoặc "${t.runOcrAction}".`,
         );
       },
     );
@@ -220,7 +302,9 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
   const acceptImageFile = async (file: File) => {
     setError(null);
     setNotice(null);
-    setFailedVisionSheets([]);
+    setRetryVisionSheets([]);
+    setRegions([]);
+    setActiveRegionId(null);
     try {
       const buf = await file.arrayBuffer();
       const info = validateImageBuffer(buf);
@@ -258,6 +342,38 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
     }
   };
 
+  const handleAutoDetect = async () => {
+    if (!sourceBlob) return;
+    setError(null);
+    try {
+      const { regions: found, elapsedMs: detMs, imageWidth, imageHeight } =
+        await detectTextRegionsFromBlob(sourceBlob, { sensitivity });
+      const mapped: ExtRegion[] = found.map((c, idx) => ({
+        id: c.regionId,
+        order: idx,
+        nx: c.x / Math.max(1, imageWidth),
+        ny: c.y / Math.max(1, imageHeight),
+        nw: Math.max(0.02, c.width / Math.max(1, imageWidth)),
+        nh: Math.max(0.02, c.height / Math.max(1, imageHeight)),
+        orientation: c.orientationHint,
+        source: 'heuristic',
+        selectedForVision: true,
+        rawText: '',
+        text: '',
+        confidence: null,
+      }));
+      setRegions(mapped);
+      setActiveRegionId(mapped[0]?.id ?? null);
+      setNotice(
+        mapped.length > 0
+          ? `Đã phát hiện ${mapped.length} vùng chữ (${detMs.toFixed(0)} ms).`
+          : 'Không tự động phát hiện vùng chữ rõ ràng. Thử độ nhạy Cao hoặc chạy OCR toàn vùng.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleRunOcr = async (
     override?: { orientation: OcrOrientation; config: OcrPreprocessConfig; presetId: OcrPresetId },
   ) => {
@@ -273,12 +389,64 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       });
     }
 
-    const effOrientation = override?.orientation ?? orientation;
     const effConfig = override?.config ?? preprocess;
+    const effOrientation = override?.orientation ?? orientation;
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
+      if (regions.length > 0 && !override) {
+        const ordered = sortRegionsReadingOrder(
+          regions.map((r) => ({
+            ...r,
+            regionId: r.id,
+            x: r.nx * (sourceDims?.width ?? 1),
+            y: r.ny * (sourceDims?.height ?? 1),
+            width: r.nw * (sourceDims?.width ?? 1),
+            height: r.nh * (sourceDims?.height ?? 1),
+          })),
+          'rtl-vertical',
+        );
+        const updated: ExtRegion[] = [];
+        for (const r of ordered) {
+          if (r.userEdited && r.text) {
+            updated.push(r);
+            continue;
+          }
+          const cropped = await cropNormalizedRegion(sourceBlob, r, effConfig.rotation);
+          const processed = await preprocessImageBlobToPngBlob(cropped.blob, { ...effConfig, rotation: 0 });
+          const rawRgba =
+            r.orientation === 'auto' ? await decodeBlobToRawRgba(cropped.blob) : processed.imageData;
+          const res = await providerRef.current.recognize(processed.blob, {
+            orientation: r.orientation,
+            psm: effConfig.psm,
+            rawImageForHeuristic: rawRgba,
+            signal: controller.signal,
+            onProgress: (ev) => setProgress(ev),
+          });
+          updated.push({
+            ...r,
+            rawText: res.rawText,
+            text: res.text,
+            confidence: res.confidence,
+            engine: 'tesseract.js',
+            model: res.model,
+            userEdited: false,
+            translationVi: undefined,
+            translationEn: undefined,
+          });
+        }
+        const reindexed = updated.map((u, idx) => ({ ...u, order: idx }));
+        setRegions(reindexed);
+        const joined = reindexed.map((u) => u.text).filter(Boolean).join('\n');
+        if (joined !== editedText) setTranslationRes(null);
+        setEditedText(joined);
+        setRawOcrText(reindexed.map((u) => u.rawText).filter(Boolean).join('\n'));
+        setUsedEngine('tesseract.js');
+        setNotice(`Đã nhận dạng cục bộ ${reindexed.length} vùng (giữ nguyên vùng đã sửa tay).`);
+        return;
+      }
+
       const processed = await preprocessImageBlobToPngBlob(sourceBlob, effConfig);
       const rawRgba =
         effOrientation === 'auto' ? await decodeBlobToRawRgba(sourceBlob) : processed.imageData;
@@ -291,6 +459,9 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
         onProgress: (ev) => setProgress(ev),
       });
 
+      if (result.text.trim() !== editedText.trim()) {
+        setTranslationRes(null);
+      }
       setRawOcrText(result.rawText);
       setEditedText(result.text);
       setConfidence(result.confidence);
@@ -302,7 +473,7 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       setNotice(
         result.text
           ? `Hoàn tất cục bộ bằng ${result.model} (${result.confidence.toFixed(1)}% độ tin cậy OCR, ${result.elapsedMs.toFixed(0)} ms).`
-          : 'Không phát hiện văn bản rõ ràng. Thử "Thử lại bộ lọc khác" hoặc chuyển sang Gemini Vision (nếu đã bật).',
+          : 'Không phát hiện văn bản rõ ràng. Thử "Thử lại bộ lọc" hoặc Gemini Vision (nếu đã bật).',
       );
     } catch (err) {
       if (err instanceof OcrEngineError && err.code === 'CANCELLED') {
@@ -322,9 +493,7 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
   ) => {
     if (!sourceBlob) return;
     if (!canUseVision) {
-      setError(
-        'Cần chọn chế độ Hybrid / Gemini Vision và bật đồng ý gửi ẢNH trong tab Dịch thuật.',
-      );
+      setError('Cần chọn chế độ Hybrid / Gemini Vision và bật đồng ý gửi ẢNH trong tab Dịch thuật.');
       return;
     }
     setError(null);
@@ -337,20 +506,45 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       if (retrySheetsOnly && retrySheetsOnly.length > 0) {
         sheetsToSend = retrySheetsOnly;
       } else {
-        const regionId = 'region-1';
-        const plan = planBatchedSheets([
-          {
-            regionId,
-            x: 0,
-            y: 0,
-            width: sourceDims?.width ?? 768,
-            height: sourceDims?.height ?? 768,
-            orientation,
-          },
-        ]);
-        const crops = new Map<string, Blob>([[regionId, sourceBlob]]);
-        const rendered = await renderBatchedSheetsCanvas(crops, plan);
-        sheetsToSend = rendered.map(({ byteLength: _b, ...rest }) => rest);
+        const selectedRegions = regions.filter((r) => r.selectedForVision);
+        if (regions.length > 0 && selectedRegions.length === 0) {
+          setError('Hãy chọn ít nhất 1 vùng chữ để gửi tới Gemini Vision.');
+          return;
+        }
+        if (selectedRegions.length > 0) {
+          const crops = new Map<string, Blob>();
+          const boxes = [];
+          for (const r of selectedRegions) {
+            const c = await cropNormalizedRegion(sourceBlob, r, preprocess.rotation);
+            crops.set(r.id, c.blob);
+            boxes.push({
+              regionId: r.id,
+              x: r.nx * (sourceDims?.width ?? 768),
+              y: r.ny * (sourceDims?.height ?? 768),
+              width: c.width,
+              height: c.height,
+              orientation: r.orientation,
+            });
+          }
+          const plan = planBatchedSheets(boxes);
+          const rendered = await renderBatchedSheetsCanvas(crops, plan);
+          sheetsToSend = rendered.map(({ byteLength: _b, ...rest }) => rest);
+        } else {
+          const regionId = 'region-1';
+          const plan = planBatchedSheets([
+            {
+              regionId,
+              x: 0,
+              y: 0,
+              width: sourceDims?.width ?? 768,
+              height: sourceDims?.height ?? 768,
+              orientation,
+            },
+          ]);
+          const crops = new Map<string, Blob>([[regionId, sourceBlob]]);
+          const rendered = await renderBatchedSheetsCanvas(crops, plan);
+          sheetsToSend = rendered.map(({ byteLength: _b, ...rest }) => rest);
+        }
       }
 
       const reqId = `vis_${Date.now().toString(36)}`;
@@ -369,39 +563,76 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
         return;
       }
 
-      const failedSet = new Set(rpc.data.failedSheetIndices);
-      setFailedVisionSheets(sheetsToSend.filter((s) => failedSet.has(s.sheetIndex)));
+      // Preserve failed, incomplete, AND unsent sheets for targeted retry (never resend completed!)
+      const retryIdxSet = new Set([
+        ...rpc.data.failedSheetIndices,
+        ...rpc.data.incompleteSheetIndices,
+        ...rpc.data.unsentSheetIndices,
+      ]);
+      setRetryVisionSheets(sheetsToSend.filter((s) => retryIdxSet.has(s.sheetIndex)));
 
-      const first = rpc.data.succeededItems[0];
-      if (first) {
-        setRawOcrText(first.transcription);
-        setEditedText(first.transcription);
-        setConfidence(null); // Never fabricate numerical confidence for AI Vision
-        setUsedEngine('gemini-vision');
-        setUsedModel(rpc.data.modelName ?? settings.translation.geminiModel);
-        setUncertain(Boolean(first.uncertain));
-        setUncertaintyReason(first.uncertaintyReason);
-        if (first.translationVi || first.translationEn) {
+      const byId = new Map(rpc.data.succeededItems.map((i) => [i.regionId, i]));
+      if (regions.length > 0 && byId.size > 0) {
+        const mergedRegions = regions.map((r) => {
+          if (r.userEdited && r.text) return r;
+          const hit = byId.get(r.id);
+          if (!hit) return r;
+          return {
+            ...r,
+            rawText: hit.transcription,
+            text: hit.transcription,
+            translationVi: hit.translationVi,
+            translationEn: hit.translationEn,
+            confidence: null,
+            engine: 'gemini-vision' as const,
+            model: rpc.data.modelName ?? settings.translation.geminiModel,
+            uncertain: hit.uncertain,
+            uncertaintyReason: hit.uncertaintyReason,
+          };
+        });
+        setRegions(mergedRegions);
+        setEditedText(mergedRegions.map((r) => r.text).filter(Boolean).join('\n'));
+        setRawOcrText(mergedRegions.map((r) => r.rawText).filter(Boolean).join('\n'));
+      } else if (rpc.data.succeededItems.length > 0) {
+        const joinedJp = rpc.data.succeededItems.map((i) => i.transcription).join('\n');
+        const joinedVi = rpc.data.succeededItems.map((i) => i.translationVi).filter(Boolean).join('\n');
+        const joinedEn = rpc.data.succeededItems.map((i) => i.translationEn).filter(Boolean).join('\n');
+        setRawOcrText(joinedJp);
+        setEditedText(joinedJp);
+        if (joinedVi || joinedEn) {
           setTranslationRes({
             providerId: 'gemini-byok',
             mode: 'gemini',
             operation: 'translate',
             modelName: rpc.data.modelName ?? settings.translation.geminiModel,
-            translationVi: first.translationVi,
-            translationEn: first.translationEn,
+            translationVi: joinedVi || undefined,
+            translationEn: joinedEn || undefined,
             cached: false,
             fallbackUsed: false,
             elapsedMs: 0,
             aiGenerated: true,
           });
         }
-        setNotice(
-          `Gemini Vision hoàn tất (${rpc.data.completedSheetIndices.length} lưới thành công` +
-            `${rpc.data.failedSheetIndices.length > 0 ? `, ${rpc.data.failedSheetIndices.length} lỗi` : ''}).`,
-        );
-      } else if (rpc.data.failedSheetIndices.length > 0) {
-        setError(Object.values(rpc.data.sheetErrors).join(' | '));
       }
+
+      setConfidence(null);
+      setUsedEngine('gemini-vision');
+      setUsedModel(rpc.data.modelName ?? settings.translation.geminiModel);
+      const anyUncertain = rpc.data.succeededItems.find((i) => i.uncertain);
+      setUncertain(Boolean(anyUncertain));
+      setUncertaintyReason(anyUncertain?.uncertaintyReason);
+
+      const parts = [
+        `Gemini Vision: ${rpc.data.succeededItems.length} vùng thành công`,
+        rpc.data.completedSheetIndices.length > 0 ? `${rpc.data.completedSheetIndices.length} lưới hoàn tất` : '',
+        rpc.data.missingRegionIds.length > 0 ? `thiếu vùng: ${rpc.data.missingRegionIds.join(', ')}` : '',
+        rpc.data.failedSheetIndices.length > 0 ? `${rpc.data.failedSheetIndices.length} lưới lỗi` : '',
+        rpc.data.unsentSheetIndices.length > 0 ? `${rpc.data.unsentSheetIndices.length} lưới chưa gửi` : '',
+      ].filter(Boolean);
+      if (rpc.data.stoppedReason) {
+        setError(rpc.data.stoppedReason);
+      }
+      setNotice(parts.join(' · '));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -416,8 +647,60 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
     setNotice('Đã gửi yêu cầu hủy Gemini Vision.');
   };
 
-  const handleLookup = async () => {
-    const clean = editedText.trim();
+  const handlePushOverlayToTab = async () => {
+    if (!sourceMeta?.sourceTabId || !sourceMeta.sourceOrigin || !sourceMeta.cropRect) return;
+    const baseRect = sourceMeta.cropRect;
+    const items =
+      regions.length > 0
+        ? regions
+            .filter((r) => r.text.trim())
+            .map((r) => ({
+              regionId: r.id,
+              x: baseRect.x + r.nx * baseRect.width,
+              y: baseRect.y + r.ny * baseRect.height,
+              width: Math.max(20, r.nw * baseRect.width),
+              height: Math.max(20, r.nh * baseRect.height),
+              japanese: r.text,
+              translationVi: r.translationVi,
+              translationEn: r.translationEn,
+              engine: r.engine,
+              uncertain: r.uncertain,
+            }))
+        : editedText.trim()
+          ? [
+              {
+                regionId: 'region-1',
+                x: baseRect.x,
+                y: baseRect.y,
+                width: baseRect.width,
+                height: baseRect.height,
+                japanese: editedText.trim(),
+                translationVi: translationRes?.translationVi,
+                translationEn: translationRes?.translationEn,
+                engine: usedEngine,
+                uncertain,
+              },
+            ]
+          : [];
+
+    if (items.length === 0) {
+      setError('Chưa có kết quả OCR để hiển thị overlay.');
+      return;
+    }
+
+    const res = await sendMsg({
+      type: 'PUSH_MANGA_OVERLAY_TO_TAB',
+      tabId: sourceMeta.sourceTabId,
+      expectedOrigin: sourceMeta.sourceOrigin,
+      mode: overlayMode,
+      items,
+    });
+    if (res.ok) setNotice('Đã hiển thị overlay tương tác lên tab gốc.');
+    else setError(res.error);
+  };
+
+  const handleLookup = async (overrideText?: string) => {
+    const clean = (overrideText ?? editedText).trim();
     if (!clean) return;
     setError(null);
     const res = await sendMsg<LookupResponse>({ type: 'LOOKUP_TEXT', text: clean, limit: 8 });
@@ -493,6 +776,7 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       uncertain: usedEngine === 'gemini-vision' ? uncertain : undefined,
       uncertaintyReason: usedEngine === 'gemini-vision' ? uncertaintyReason : undefined,
       preset: usedEngine === 'tesseract.js' ? presetId : undefined,
+      batched: regions.length > 1 && usedEngine === 'gemini-vision',
       rawText: rawOcrText.slice(0, 4000),
       corrected: editedText.trim() !== rawOcrText.trim(),
       preprocessed:
@@ -549,31 +833,18 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       onPaste={handlePaste}
       data-testid="ext-ocr-panel"
     >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-          alignItems: 'center',
-        }}
-      >
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 17 }}>
             OCR Tiếng Nhật ({settings.ocr.mode === 'local' ? 'Local Tesseract.js' : settings.ocr.mode})
           </h2>
           <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--yk-text-subtle)' }}>
-            Mặc định chạy cục bộ trên thiết bị. Ảnh chỉ gửi tới Gemini Vision khi bạn chọn chế độ Hybrid / Vision và bật đồng ý gửi ảnh riêng biệt.
+            Mặc định chạy cục bộ trên thiết bị. Gemini Vision chỉ gửi các vùng bạn đã chọn khi bật đồng ý gửi ảnh riêng biệt.
           </p>
         </div>
         <label className="yk-btn" style={{ cursor: 'pointer' }}>
           Chọn ảnh (PNG/JPEG/WebP)
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={handleFileChange}
-          />
+          <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={handleFileChange} />
         </label>
       </div>
 
@@ -582,30 +853,54 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
 
       {previewUrl ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div
-            style={{
-              background: 'var(--yk-bg-canvas)',
-              border: '1px solid var(--yk-border)',
-              borderRadius: 8,
-              padding: 10,
-              textAlign: 'center',
-              maxHeight: 320,
-              overflow: 'auto',
-            }}
-          >
-            <img
-              src={previewUrl}
-              alt="Vùng chụp OCR"
-              style={{
-                maxWidth: '100%',
-                maxHeight: 290,
-                objectFit: 'contain',
-                transform: `rotate(${preprocess.rotation}deg)`,
-              }}
-            />
+          <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--yk-bg-canvas)', border: '1px solid var(--yk-border)', borderRadius: 8, padding: 10, maxHeight: 340, overflow: 'auto' }}>
+            <div style={{ position: 'relative', display: 'inline-block' }}>
+              <img
+                src={previewUrl}
+                alt="Vùng chụp OCR"
+                style={{ maxWidth: '100%', maxHeight: 300, display: 'block', transform: `rotate(${preprocess.rotation}deg)` }}
+              />
+              {regions.map((r) => (
+                <div
+                  key={r.id}
+                  onClick={() => {
+                    setActiveRegionId(r.id);
+                    if (r.text) setEditedText(r.text);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    left: `${r.nx * 100}%`,
+                    top: `${r.ny * 100}%`,
+                    width: `${r.nw * 100}%`,
+                    height: `${r.nh * 100}%`,
+                    border: activeRegionId === r.id ? '2px solid #E9D7AD' : '2px dashed #60A5FA',
+                    background: activeRegionId === r.id ? 'rgba(233,215,173,0.16)' : 'rgba(96,165,250,0.08)',
+                    cursor: 'pointer',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <span style={{ position: 'absolute', top: -2, left: -2, background: '#101C2B', color: '#E9D7AD', fontSize: 10, padding: '1px 4px' }}>
+                    #{r.order + 1}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="yk-btn yk-btn-sm" onClick={() => void handleAutoDetect()}>
+              Phát hiện vùng chữ
+            </button>
+            <select
+              className="yk-select"
+              style={{ width: 'auto' }}
+              value={sensitivity}
+              onChange={(e) => setSensitivity(e.target.value as DetectionSensitivity)}
+            >
+              <option value="low">Độ nhạy: Thấp</option>
+              <option value="medium">Độ nhạy: Vừa</option>
+              <option value="high">Độ nhạy: Cao</option>
+            </select>
             <select
               className="yk-select"
               style={{ width: 'auto' }}
@@ -619,16 +914,15 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
                   setPreprocess({ ...def.config });
                 }
               }}
-              aria-label="Bộ lọc OCR"
             >
+              <option value="original">Ảnh gốc + lề trắng</option>
               <option value="manga-vertical">Manga dọc</option>
               <option value="manga-horizontal">Manga ngang</option>
               <option value="small-text">Chữ nhỏ (thích ứng)</option>
               <option value="white-on-dark">Chữ trắng nền tối</option>
-              <option value="default">Nhanh (mặc định)</option>
+              <option value="default">Nhanh</option>
               <option value="custom">Tùy chỉnh</option>
             </select>
-
             <select
               className="yk-select"
               style={{ width: 'auto' }}
@@ -637,82 +931,23 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
                 const nextOrient = e.target.value as OcrOrientation;
                 setOrientation(nextOrient);
                 setPresetId('custom');
-                // Reset PSM to 'auto' so horizontal uses PSM 6 and vertical uses PSM 5 cleanly
                 setPreprocess((p) => ({ ...p, psm: 'auto' }));
               }}
-              aria-label="Hướng chữ OCR"
             >
               <option value="auto">{t.ocrAuto}</option>
               <option value="horizontal">{t.ocrHorizontal} (jpn)</option>
               <option value="vertical">{t.ocrVertical} (jpn_vert)</option>
             </select>
 
-            <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input
-                type="checkbox"
-                checked={preprocess.denoise}
-                onChange={(e) => {
-                  setPresetId('custom');
-                  setPreprocess((p) => ({ ...p, denoise: e.target.checked }));
-                }}
-              />
-              Khử nhiễu
-            </label>
-            <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input
-                type="checkbox"
-                checked={preprocess.adaptiveThreshold}
-                onChange={(e) => {
-                  setPresetId('custom');
-                  setPreprocess((p) => ({ ...p, adaptiveThreshold: e.target.checked }));
-                }}
-              />
-              Thích ứng
-            </label>
-            <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input
-                type="checkbox"
-                checked={preprocess.invert}
-                onChange={(e) => {
-                  setPresetId('custom');
-                  setPreprocess((p) => ({ ...p, invert: e.target.checked }));
-                }}
-              />
-              Đảo màu
-            </label>
-            <button
-              type="button"
-              className="yk-btn yk-btn-sm"
-              onClick={() =>
-                setPreprocess((p) => ({
-                  ...p,
-                  rotation: (((p.rotation + 90) % 360) as 0 | 90 | 180 | 270),
-                }))
-              }
-            >
-              Xoay {preprocess.rotation}°
-            </button>
-
             {running ? (
-              <button
-                type="button"
-                className="yk-btn"
-                onClick={() => abortRef.current?.abort()}
-                data-testid="ext-ocr-cancel-btn"
-              >
+              <button type="button" className="yk-btn" onClick={() => abortRef.current?.abort()} data-testid="ext-ocr-cancel-btn">
                 {t.cancelOcrAction}
               </button>
             ) : (
-              <button
-                type="button"
-                className="yk-btn yk-btn-primary"
-                onClick={() => void handleRunOcr()}
-                data-testid="ext-ocr-run-btn"
-              >
+              <button type="button" className="yk-btn yk-btn-primary" onClick={() => void handleRunOcr()} data-testid="ext-ocr-run-btn">
                 {t.runOcrAction}
               </button>
             )}
-
             <button
               type="button"
               className="yk-btn"
@@ -724,57 +959,88 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
                 setPresetId(step.presetId);
                 setOrientation(step.orientation);
                 setPreprocess({ ...step.config });
-                setNotice(`Đang thử lại bộ lọc: ${step.labelVi}`);
-                void handleRunOcr({
-                  orientation: step.orientation,
-                  config: step.config,
-                  presetId: step.presetId,
-                });
+                void handleRunOcr({ orientation: step.orientation, config: step.config, presetId: step.presetId });
               }}
             >
               Thử lại bộ lọc
             </button>
           </div>
 
+          {regions.length > 0 ? (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {regions.map((r, idx) => (
+                <li
+                  key={r.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: activeRegionId === r.id ? '1px solid var(--yk-accent)' : '1px solid var(--yk-border)',
+                    fontSize: 12,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={r.selectedForVision}
+                    onChange={(e) =>
+                      setRegions((prev) =>
+                        prev.map((it) => (it.id === r.id ? { ...it, selectedForVision: e.target.checked } : it)),
+                      )
+                    }
+                    title="Gửi vùng này khi chạy Gemini Vision"
+                  />
+                  <strong>#{idx + 1}</strong>
+                  <span style={{ flex: 1 }}>
+                    <div className="yk-jp-serif">{r.text || '(Chưa nhận dạng)'}</div>
+                    {r.translationVi ? <div style={{ color: 'var(--yk-accent)', fontSize: 11.5 }}>{r.translationVi}</div> : null}
+                    {r.uncertain && r.uncertaintyReason ? (
+                      <div style={{ color: 'var(--yk-text-subtle)', fontSize: 11 }}>Không chắc chắn: {r.uncertaintyReason}</div>
+                    ) : null}
+                  </span>
+                  <button type="button" className="yk-btn yk-btn-sm" onClick={() => setRegions((prev) => prev.filter((it) => it.id !== r.id))}>
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
           {canUseVision ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               {visionRunning ? (
-                <button
-                  type="button"
-                  className="yk-btn yk-btn-danger"
-                  onClick={() => void handleCancelVision()}
-                >
+                <button type="button" className="yk-btn yk-btn-danger" onClick={() => void handleCancelVision()}>
                   Hủy Gemini Vision
                 </button>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="yk-btn"
-                    onClick={() => void handleRunVision('transcribe')}
-                    data-testid="ext-vision-transcribe-btn"
-                  >
+                  <button type="button" className="yk-btn" onClick={() => void handleRunVision('transcribe')} data-testid="ext-vision-transcribe-btn">
                     Gemini Vision: Chỉ chép chữ
                   </button>
-                  <button
-                    type="button"
-                    className="yk-btn"
-                    onClick={() => void handleRunVision('transcribe-and-translate')}
-                    data-testid="ext-vision-translate-btn"
-                  >
+                  <button type="button" className="yk-btn" onClick={() => void handleRunVision('transcribe-and-translate')} data-testid="ext-vision-translate-btn">
                     Gemini Vision: Chép &amp; Dịch
                   </button>
-                  {failedVisionSheets.length > 0 ? (
-                    <button
-                      type="button"
-                      className="yk-btn"
-                      onClick={() => void handleRunVision(visionOp, failedVisionSheets)}
-                    >
-                      Thử lại {failedVisionSheets.length} lưới lỗi
+                  {retryVisionSheets.length > 0 ? (
+                    <button type="button" className="yk-btn" onClick={() => void handleRunVision(visionOp, retryVisionSheets)}>
+                      Thử lại {retryVisionSheets.length} lưới lỗi/chưa gửi
                     </button>
                   ) : null}
                 </>
               )}
+            </div>
+          ) : null}
+
+          {sourceMeta?.sourceTabId && sourceMeta.sourceOrigin ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <select className="yk-select" style={{ width: 'auto' }} value={overlayMode} onChange={(e) => setOverlayMode(e.target.value as OverlayReadingMode)}>
+                <option value="immersion">Overlay: Immersion</option>
+                <option value="bilingual">Overlay: Bilingual</option>
+                <option value="translation">Overlay: Translation</option>
+              </select>
+              <button type="button" className="yk-btn yk-btn-sm" onClick={() => void handlePushOverlayToTab()}>
+                Hiển thị Overlay lên trang gốc
+              </button>
             </div>
           ) : null}
 
@@ -791,15 +1057,7 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 6,
-          }}
-        >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
           <strong style={{ fontSize: 13 }}>Văn bản nhận dạng (có thể chỉnh sửa trước khi dịch)</strong>
           <span className="yk-badge">
             {usedEngine === 'tesseract.js' && confidence !== null
@@ -807,9 +1065,7 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
               : usedEngine === 'gemini-vision'
                 ? `Gemini Vision (${usedModel})${uncertain ? ' · Không chắc chắn' : ''}`
                 : 'Chưa chạy OCR'}
-            {elapsedMs !== null && usedEngine === 'tesseract.js'
-              ? ` · ${elapsedMs.toFixed(0)} ms`
-              : ''}
+            {elapsedMs !== null && usedEngine === 'tesseract.js' ? ` · ${elapsedMs.toFixed(0)} ms` : ''}
           </span>
         </div>
         {usedEngine === 'gemini-vision' && uncertain && uncertaintyReason ? (
@@ -821,69 +1077,33 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
           className="yk-input yk-jp-serif"
           rows={4}
           value={editedText}
-          onChange={(e) => setEditedText(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            setEditedText(val);
+            setTranslationRes(null);
+            if (activeRegionId) {
+              setRegions((prev) =>
+                prev.map((r) => (r.id === activeRegionId ? { ...r, userEdited: true, text: val } : r)),
+              );
+            }
+          }}
           placeholder="Văn bản tiếng Nhật sau OCR sẽ hiển thị ở đây..."
           data-testid="ext-ocr-text-output"
         />
-        {rawOcrText && rawOcrText.trim() !== editedText.trim() ? (
-          <details style={{ fontSize: 11.5, color: 'var(--yk-text-subtle)' }}>
-            <summary style={{ cursor: 'pointer' }}>Xem kết quả OCR thô (chưa chỉnh sửa)</summary>
-            <pre
-              style={{
-                margin: '6px 0 0',
-                whiteSpace: 'pre-wrap',
-                background: 'var(--yk-bg-canvas)',
-                padding: '6px 8px',
-                borderRadius: 6,
-                border: '1px solid var(--yk-border)',
-              }}
-            >
-              {rawOcrText}
-            </pre>
-          </details>
-        ) : null}
-
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <button
-            type="button"
-            className="yk-btn"
-            disabled={!editedText.trim()}
-            onClick={() => void handleLookup()}
-          >
+          <button type="button" className="yk-btn" disabled={!editedText.trim()} onClick={() => void handleLookup()}>
             Tra từ điển cục bộ
           </button>
-          <button
-            type="button"
-            className="yk-btn"
-            disabled={!editedText.trim() || translating}
-            onClick={() => void handleTranslate('translate')}
-          >
+          <button type="button" className="yk-btn" disabled={!editedText.trim() || translating} onClick={() => void handleTranslate('translate')}>
             {translating ? 'Đang dịch...' : t.translateAction}
           </button>
           {settings.translation.mode !== 'built-in' ? (
-            <button
-              type="button"
-              className="yk-btn"
-              disabled={!editedText.trim() || translating}
-              onClick={() => void handleTranslate('explain')}
-            >
+            <button type="button" className="yk-btn" disabled={!editedText.trim() || translating} onClick={() => void handleTranslate('explain')}>
               {t.explainAction}
             </button>
           ) : null}
-          <label
-            style={{
-              fontSize: 12,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              marginLeft: 'auto',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={includeAttachment}
-              onChange={(e) => setIncludeAttachment(e.target.checked)}
-            />
+          <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+            <input type="checkbox" checked={includeAttachment} onChange={(e) => setIncludeAttachment(e.target.checked)} />
             Đính kèm ảnh vùng chụp khi lưu từ (tùy chọn, cục bộ)
           </label>
         </div>
@@ -896,21 +1116,8 @@ export function OcrCapturePanel({ db, settings, onSaved }: OcrCapturePanelProps)
             <span className="yk-badge">{translationRes.providerId}</span>
             {translationRes.fallbackUsed ? <span className="yk-badge">{t.fallbackBadge}</span> : null}
           </div>
-          {translationRes.translationVi ? (
-            <div className="yk-meaning-vi">{translationRes.translationVi}</div>
-          ) : null}
-          {translationRes.translationEn ? (
-            <div className="yk-meaning-en">{translationRes.translationEn}</div>
-          ) : null}
-          {translationRes.grammarPoints && translationRes.grammarPoints.length > 0 ? (
-            <ul style={{ margin: '4px 0 0 18px', fontSize: 12.5 }}>
-              {translationRes.grammarPoints.map((g, i) => (
-                <li key={i}>
-                  <strong>{g.pattern}</strong>: {g.explanation}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {translationRes.translationVi ? <div className="yk-meaning-vi">{translationRes.translationVi}</div> : null}
+          {translationRes.translationEn ? <div className="yk-meaning-en">{translationRes.translationEn}</div> : null}
         </div>
       ) : null}
 

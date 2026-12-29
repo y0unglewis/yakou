@@ -158,6 +158,40 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
       requestId: z.string().min(1).max(64),
     })
     .strict(),
+  // --- Phase 5.3 On-page manga overlay RPCs (trusted extension pages ONLY!) ---
+  z
+    .object({
+      type: z.literal('PUSH_MANGA_OVERLAY_TO_TAB'),
+      tabId: z.number().int().positive(),
+      expectedOrigin: z.string().min(8).max(256),
+      mode: z.enum(['immersion', 'bilingual', 'translation']),
+      items: z
+        .array(
+          z
+            .object({
+              regionId: z.string().min(1).max(64),
+              x: z.number().min(0),
+              y: z.number().min(0),
+              width: z.number().min(1),
+              height: z.number().min(1),
+              japanese: z.string().max(4000),
+              translationVi: z.string().max(4000).optional(),
+              translationEn: z.string().max(4000).optional(),
+              engine: z.enum(['tesseract.js', 'gemini-vision']).optional(),
+              uncertain: z.boolean().optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(40),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('CLEAR_MANGA_OVERLAY'),
+      tabId: z.number().int().positive(),
+    })
+    .strict(),
 ]);
 
 export type RuntimeMessage = z.infer<typeof RuntimeMessageSchema>;
@@ -172,6 +206,8 @@ export const TRUSTED_ONLY_MESSAGE_TYPES = new Set<RuntimeMessage['type']>([
   'CONSUME_PENDING_OCR_CROP',
   'VISION_OCR_REGIONS',
   'CANCEL_VISION_OCR',
+  'PUSH_MANGA_OVERLAY_TO_TAB',
+  'CLEAR_MANGA_OVERLAY',
 ]);
 
 export interface RuntimeErrorResponse {

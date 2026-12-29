@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -25,15 +26,20 @@ import {
   type TranslationResult,
 } from '@yakou/shared-types';
 import {
+  computeAdjacentOverlayPlacements,
   decodeBlobToRawRgba,
+  detectTextRegionsFromBlob,
   isPredominantlyDarkBackground,
   OCR_PRESETS,
   OcrEngineError,
   preprocessImageBlobToPngBlob,
   RETRY_PRESET_STEPS,
+  sortRegionsReadingOrder,
   TesseractOcrProvider,
   validateImageBuffer,
+  type DetectionSensitivity,
   type OcrProgressEvent,
+  type OverlayReadingMode,
 } from '@yakou/ocr-engine';
 import { saveOcrVocabulary, type YakouDatabase } from '@yakou/storage';
 import { ChromeBuiltInProvider } from '@yakou/translation-engine';
@@ -42,12 +48,15 @@ import { DictionaryResultView } from '@yakou/ui';
 interface ManualRegion {
   id: string;
   order: number;
-  /** Normalized coordinates (0..1) relative to the displayed rotated/unrotated natural image box. */
   nx: number;
   ny: number;
   nw: number;
   nh: number;
   orientation: OcrOrientation;
+  source: 'manual' | 'heuristic';
+  userEdited?: boolean;
+  translationVi?: string;
+  translationEn?: string;
   result?: OcrRegionResult;
 }
 
@@ -172,25 +181,36 @@ export function MangaWorkspace({
   const objectUrlRef = useRef<string | null>(null);
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const resizeRef = useRef<{ id: string; startX: number; startY: number; origW: number; origH: number } | null>(null);
   const panOriginRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
 
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [sourceName, setSourceName] = useState<string>('');
   const [sourceDims, setSourceDims] = useState<{ width: number; height: number } | null>(null);
+  const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [toolMode, setToolMode] = useState<'draw' | 'pan'>('draw');
-  const [orientation, setOrientation] = useState<OcrOrientation>('vertical');
-  const [presetId, setPresetId] = useState<OcrPresetId>('manga-vertical');
+  const [sensitivity, setSensitivity] = useState<DetectionSensitivity>('medium');
+  const [detecting, setDetecting] = useState(false);
+
+  // Original-first preset (Phase 5.3 benchmark-informed default for clean manga)
+  const [presetId, setPresetId] = useState<OcrPresetId>('original');
   const [retryIndex, setRetryIndex] = useState(0);
+  const [orientation, setOrientation] = useState<OcrOrientation>('auto');
   const [preprocess, setPreprocess] = useState<OcrPreprocessConfig>({
     ...DEFAULT_OCR_PREPROCESS_CONFIG,
-    ...OCR_PRESETS['manga-vertical'].config,
+    ...OCR_PRESETS.original.config,
   });
+
   const [regions, setRegions] = useState<ManualRegion[]>([]);
   const [activeRegionId, setActiveRegionId] = useState<string | null>(null);
   const [draftRect, setDraftRect] = useState<{ nx: number; ny: number; nw: number; nh: number } | null>(null);
+
+  const [overlayMode, setOverlayMode] = useState<OverlayReadingMode>('bilingual');
+  const [showOverlays, setShowOverlays] = useState(true);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<OcrProgressEvent | null>(null);
@@ -224,6 +244,18 @@ export function MangaWorkspace({
     };
   }, [revokePreview]);
 
+  // Track displayed image container size for non-overlapping overlay placement
+  useEffect(() => {
+    const el = imageBoxRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      if (cr) setBoxSize({ width: cr.width, height: cr.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [previewUrl]);
+
   const loadImageFile = useCallback(
     async (file: File) => {
       try {
@@ -242,6 +274,7 @@ export function MangaWorkspace({
         setPan({ x: 0, y: 0 });
         setRegions([]);
         setActiveRegionId(null);
+        setRevealedIds(new Set());
         setEditedText('');
         setActiveRawText('');
         setActiveConfidence(null);
@@ -250,18 +283,16 @@ export function MangaWorkspace({
         setLookupRes(null);
         setTranslationRes(null);
 
-        // Gently detect dark background to hint invert toggle (does NOT force override)
         try {
           const rgba = await decodeBlobToRawRgba(blob);
-          const dark = isPredominantlyDarkBackground(rgba);
-          if (dark) {
-            onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px). Phát hiện nền tối — bạn có thể bật "Đảo màu" nếu chữ trắng.`);
+          if (isPredominantlyDarkBackground(rgba)) {
+            onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px). Phát hiện nền tối — có thể chọn preset "Chữ trắng nền tối".`);
             return;
           }
         } catch {
-          // Non-fatal heuristic check
+          // Non-fatal
         }
-        onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px).`);
+        onNotice(`Đã tải "${file.name}" (${info.width}×${info.height}px). Nhấn "Tự động phát hiện vùng chữ" hoặc kéo chuột vẽ vùng.`);
       } catch (err) {
         onError(err instanceof Error ? err.message : String(err));
       }
@@ -293,6 +324,69 @@ export function MangaWorkspace({
     }
   };
 
+  const handleAutoDetect = async () => {
+    if (!sourceBlob) return;
+    setDetecting(true);
+    try {
+      const { regions: found, elapsedMs, imageWidth, imageHeight } =
+        await detectTextRegionsFromBlob(sourceBlob, { sensitivity });
+      const mapped: ManualRegion[] = found.map((c, idx) => ({
+        id: c.regionId,
+        order: idx,
+        nx: c.x / Math.max(1, imageWidth),
+        ny: c.y / Math.max(1, imageHeight),
+        nw: Math.max(0.02, c.width / Math.max(1, imageWidth)),
+        nh: Math.max(0.02, c.height / Math.max(1, imageHeight)),
+        orientation: c.orientationHint,
+        source: 'heuristic',
+      }));
+      setRegions(mapped);
+      setActiveRegionId(mapped[0]?.id ?? null);
+      setTranslationRes(null);
+      onNotice(
+        mapped.length > 0
+          ? `Đã phát hiện ${mapped.length} vùng chữ (Canvas cục bộ, ${elapsedMs.toFixed(0)} ms). Bạn có thể kéo chỉnh kích thước, xóa hoặc thêm vùng thủ công.`
+          : 'Không tự động phát hiện được vùng chữ rõ ràng. Thử tăng độ nhạy lên "Cao" hoặc kéo chọn vùng thủ công.',
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const handleSortRtl = () => {
+    if (!sourceDims || regions.length <= 1) return;
+    const sorted = sortRegionsReadingOrder(
+      regions.map((r) => ({
+        ...r,
+        regionId: r.id,
+        x: r.nx * sourceDims.width,
+        y: r.ny * sourceDims.height,
+        width: r.nw * sourceDims.width,
+        height: r.nh * sourceDims.height,
+      })),
+      'rtl-vertical',
+    );
+    setRegions(
+      sorted.map((s, idx) => ({
+        id: s.id,
+        order: idx,
+        nx: s.nx,
+        ny: s.ny,
+        nw: s.nw,
+        nh: s.nh,
+        orientation: s.orientation,
+        source: s.source,
+        userEdited: s.userEdited,
+        translationVi: s.translationVi,
+        translationEn: s.translationEn,
+        result: s.result,
+      })),
+    );
+    onNotice('Đã sắp xếp vùng theo thứ tự đọc truyện Nhật (phải → trái, trên → dưới).');
+  };
+
   const pointerToNormalized = (clientX: number, clientY: number) => {
     const el = imageBoxRef.current;
     if (!el) return null;
@@ -320,6 +414,25 @@ export function MangaWorkspace({
   };
 
   const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (resizeRef.current) {
+      const p = pointerToNormalized(e.clientX, e.clientY);
+      if (!p) return;
+      const rs = resizeRef.current;
+      const dx = p.x - rs.startX;
+      const dy = p.y - rs.startY;
+      setRegions((prev) =>
+        prev.map((r) =>
+          r.id === rs.id
+            ? {
+                ...r,
+                nw: Math.max(0.02, Math.min(1 - r.nx, rs.origW + dx)),
+                nh: Math.max(0.02, Math.min(1 - r.ny, rs.origH + dy)),
+              }
+            : r,
+        ),
+      );
+      return;
+    }
     if (toolMode === 'pan' && panOriginRef.current) {
       setPan({
         x: panOriginRef.current.px + (e.clientX - panOriginRef.current.x),
@@ -340,6 +453,10 @@ export function MangaWorkspace({
   };
 
   const handleStagePointerUp = () => {
+    if (resizeRef.current) {
+      resizeRef.current = null;
+      return;
+    }
     if (panOriginRef.current) {
       panOriginRef.current = null;
       return;
@@ -357,6 +474,7 @@ export function MangaWorkspace({
       nw: finalDraft.nw,
       nh: finalDraft.nh,
       orientation,
+      source: 'manual',
     };
     setRegions((prev) => [...prev, nextRegion]);
     setActiveRegionId(id);
@@ -413,10 +531,8 @@ export function MangaWorkspace({
           };
 
       setActiveCropBlob(baseCrop.blob);
-
-      // Apply preprocessing cleanly WITHOUT mutating the original sourceBlob/baseCrop
       const prepConfig: OcrPreprocessConfig = targetRegion
-        ? { ...effConfig, rotation: 0 } // already rotated during region crop
+        ? { ...effConfig, rotation: 0 }
         : effConfig;
       const processed = await preprocessImageBlobToPngBlob(baseCrop.blob, prepConfig);
       const rawRgba =
@@ -431,6 +547,11 @@ export function MangaWorkspace({
         signal: controller.signal,
         onProgress: (ev) => setProgress(ev),
       });
+
+      // Clear stale translation when transcription changes
+      if (res.text.trim() !== editedText.trim()) {
+        setTranslationRes(null);
+      }
 
       setActiveRawText(res.rawText);
       setEditedText(res.text);
@@ -454,16 +575,21 @@ export function MangaWorkspace({
           model: res.model,
           orientation: res.orientation,
           elapsedMs: res.elapsedMs,
+          engine: 'tesseract.js',
         };
         setRegions((prev) =>
-          prev.map((r) => (r.id === targetRegion.id ? { ...r, result: regResult } : r)),
+          prev.map((r) =>
+            r.id === targetRegion.id
+              ? { ...r, result: regResult, userEdited: false, translationVi: undefined, translationEn: undefined }
+              : r,
+          ),
         );
       }
 
       onNotice(
         res.text
           ? `OCR hoàn tất (${res.model}, tin cậy ${res.confidence.toFixed(1)}%, ${res.elapsedMs.toFixed(0)} ms).`
-          : 'Không phát hiện chữ rõ ràng. Hãy thử chọn vùng nhỏ hơn, đổi hướng Ngang/Dọc hoặc chỉnh tiền xử lý.',
+          : 'Không phát hiện chữ rõ ràng. Thử đổi hướng Ngang/Dọc hoặc "Thử lại bộ lọc khác".',
       );
     } catch (err) {
       if (err instanceof OcrEngineError && err.code === 'CANCELLED') {
@@ -485,6 +611,11 @@ export function MangaWorkspace({
     const ordered = [...regions].sort((a, b) => a.order - b.order);
     const collected: string[] = [];
     for (const r of ordered) {
+      // Preserve user-edited regions during batch re-runs!
+      if (r.userEdited && r.result?.editedText) {
+        collected.push(r.result.editedText);
+        continue;
+      }
       setActiveRegionId(r.id);
       setRunning(true);
       try {
@@ -513,6 +644,9 @@ export function MangaWorkspace({
             item.id === r.id
               ? {
                   ...item,
+                  userEdited: false,
+                  translationVi: undefined,
+                  translationEn: undefined,
                   result: {
                     regionId: r.id,
                     order: r.order,
@@ -528,6 +662,7 @@ export function MangaWorkspace({
                     model: res.model,
                     orientation: res.orientation,
                     elapsedMs: res.elapsedMs,
+                    engine: 'tesseract.js',
                   },
                 }
               : item,
@@ -551,18 +686,19 @@ export function MangaWorkspace({
     }
     if (collected.length > 0) {
       setEditedText(collected.join('\n'));
-      onNotice(`Đã nhận dạng ${collected.length}/${ordered.length} vùng theo thứ tự.`);
+      setTranslationRes(null);
+      onNotice(`Đã nhận dạng ${collected.length}/${ordered.length} vùng theo thứ tự (giữ nguyên vùng đã sửa tay).`);
     }
   };
 
-  const handleLookup = async () => {
-    const clean = editedText.trim();
+  const handleLookup = async (overrideText?: string) => {
+    const clean = (overrideText ?? editedText).trim();
     if (!clean) return;
     const res = await dictEngine.lookup(clean, { limit: 8 });
     setLookupRes(res);
   };
 
-  // Yakou Studio intentionally supports Chrome Built-in Translator ONLY (no Gemini API keys on public web).
+  // Yakou Studio intentionally supports Chrome Built-in Translator ONLY (no Gemini keys on public web).
   const handleTranslateBuiltIn = async () => {
     const clean = editedText.trim();
     if (!clean) return;
@@ -581,6 +717,15 @@ export function MangaWorkspace({
         { requireUserActivation: true },
       );
       setTranslationRes(res);
+      if (activeRegionId) {
+        setRegions((prev) =>
+          prev.map((r) =>
+            r.id === activeRegionId
+              ? { ...r, translationVi: res.translationVi, translationEn: res.translationEn }
+              : r,
+          ),
+        );
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -601,6 +746,8 @@ export function MangaWorkspace({
       preprocessed:
         preprocess.grayscale ||
         preprocess.invert ||
+        preprocess.adaptiveThreshold ||
+        preprocess.denoise ||
         preprocess.threshold !== null ||
         preprocess.rotation !== 0 ||
         preprocess.upscale !== 1,
@@ -644,6 +791,34 @@ export function MangaWorkspace({
 
   const activeRegion = regions.find((r) => r.id === activeRegionId) ?? null;
 
+  // Non-overlapping overlay layout computed against displayed container dimensions
+  const overlayRegions = useMemo(
+    () => regions.filter((r) => r.result?.editedText || r.translationVi || r.translationEn),
+    [regions],
+  );
+  const overlayPlacements = useMemo(() => {
+    if (!showOverlays || overlayRegions.length === 0 || boxSize.width < 120 || boxSize.height < 120) {
+      return [];
+    }
+    return computeAdjacentOverlayPlacements(
+      overlayRegions.map((r) => ({
+        regionId: r.id,
+        x: r.nx * boxSize.width,
+        y: r.ny * boxSize.height,
+        width: r.nw * boxSize.width,
+        height: r.nh * boxSize.height,
+        labelWidth: Math.min(190, Math.round(boxSize.width * 0.36)),
+        labelHeight: overlayMode === 'bilingual' ? 78 : 56,
+      })),
+      { width: boxSize.width, height: boxSize.height, padding: 6 },
+    );
+  }, [boxSize.height, boxSize.width, overlayMode, overlayRegions, showOverlays]);
+
+  const placementById = useMemo(
+    () => new Map(overlayPlacements.map((p) => [p.regionId, p])),
+    [overlayPlacements],
+  );
+
   return (
     <section
       onPaste={handlePaste}
@@ -655,8 +830,7 @@ export function MangaWorkspace({
           <div>
             <h1 className="yk-studio-page-title">{t.navManga}</h1>
             <p className="yk-studio-page-sub">
-              Nhận dạng tiếng Nhật cục bộ (ngang &amp; dọc) trên ảnh truyện / ảnh chụp của bạn bằng Tesseract.js offline.
-              Không tự động phát hiện bong bóng thoại; hãy kéo chọn vùng chữ thủ công.
+              Phát hiện vùng chữ cục bộ (Canvas), nhận dạng ngang/dọc offline bằng Tesseract.js &amp; overlay tương tác (không tải ảnh lên máy chủ).
             </p>
           </div>
           <label className="yk-btn yk-btn-primary" style={{ cursor: 'pointer' }} data-testid="manga-upload-label">
@@ -675,10 +849,37 @@ export function MangaWorkspace({
       <div className="yk-manga-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <button
           type="button"
+          className="yk-btn yk-btn-primary yk-btn-sm"
+          disabled={!sourceBlob || detecting}
+          onClick={() => void handleAutoDetect()}
+          data-testid="manga-auto-detect-btn"
+        >
+          {detecting ? 'Đang quét...' : 'Tự động phát hiện vùng chữ'}
+        </button>
+        <select
+          className="yk-select"
+          style={{ width: 'auto' }}
+          value={sensitivity}
+          onChange={(e) => setSensitivity(e.target.value as DetectionSensitivity)}
+          data-testid="manga-detect-sensitivity"
+          aria-label="Độ nhạy phát hiện vùng"
+        >
+          <option value="low">Độ nhạy: Thấp</option>
+          <option value="medium">Độ nhạy: Vừa</option>
+          <option value="high">Độ nhạy: Cao</option>
+        </select>
+        {regions.length > 1 ? (
+          <button type="button" className="yk-btn yk-btn-sm" onClick={handleSortRtl}>
+            Sắp xếp phải→trái
+          </button>
+        ) : null}
+
+        <button
+          type="button"
           className={toolMode === 'draw' ? 'yk-btn yk-btn-primary yk-btn-sm' : 'yk-btn yk-btn-sm'}
           onClick={() => setToolMode('draw')}
         >
-          Vẽ vùng chọn
+          Vẽ vùng
         </button>
         <button
           type="button"
@@ -690,29 +891,9 @@ export function MangaWorkspace({
         <button type="button" className="yk-btn yk-btn-sm" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>
           −
         </button>
-        <span style={{ fontSize: 12, minWidth: 42, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
+        <span style={{ fontSize: 12, minWidth: 40, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
         <button type="button" className="yk-btn yk-btn-sm" onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>
           +
-        </button>
-        <button
-          type="button"
-          className="yk-btn yk-btn-sm"
-          onClick={() => {
-            setZoom(1);
-            setPan({ x: 0, y: 0 });
-          }}
-        >
-          Đặt lại
-        </button>
-        <button
-          type="button"
-          className="yk-btn yk-btn-sm"
-          onClick={() => {
-            setPreprocess((p) => ({ ...p, rotation: (((p.rotation + 90) % 360) as 0 | 90 | 180 | 270) }));
-            setRegions([]);
-          }}
-        >
-          Xoay {preprocess.rotation}°
         </button>
 
         <select
@@ -729,13 +910,13 @@ export function MangaWorkspace({
             }
           }}
           data-testid="manga-preset-select"
-          aria-label="Bộ lọc OCR"
         >
-          <option value="manga-vertical">Manga dọc (mặc định)</option>
-          <option value="manga-horizontal">Manga ngang</option>
-          <option value="small-text">Chữ nhỏ (nhị phân thích ứng)</option>
+          <option value="original">Ảnh gốc + lề trắng</option>
+          <option value="manga-vertical">Manga dọc (2× + khử nhiễu)</option>
+          <option value="manga-horizontal">Manga ngang (2×)</option>
+          <option value="small-text">Chữ nhỏ (thích ứng)</option>
           <option value="white-on-dark">Chữ trắng nền tối</option>
-          <option value="default">Nhanh (không phóng lớn)</option>
+          <option value="default">Nhanh (mặc định)</option>
           <option value="custom">Tùy chỉnh</option>
         </select>
 
@@ -747,7 +928,6 @@ export function MangaWorkspace({
             const nextOrient = e.target.value as OcrOrientation;
             setOrientation(nextOrient);
             setPresetId('custom');
-            // Reset PSM to 'auto' so horizontal uses PSM 6 and vertical uses PSM 5 cleanly
             setPreprocess((p) => ({ ...p, psm: 'auto' }));
           }}
           data-testid="manga-orientation-select"
@@ -757,82 +937,26 @@ export function MangaWorkspace({
           <option value="vertical">{t.ocrVertical} (jpn_vert)</option>
         </select>
 
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input
-            type="checkbox"
-            checked={preprocess.grayscale}
-            onChange={(e) => {
-              setPresetId('custom');
-              setPreprocess((p) => ({ ...p, grayscale: e.target.checked }));
-            }}
-          />
-          Xám
-        </label>
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input
-            type="checkbox"
-            checked={preprocess.denoise}
-            onChange={(e) => {
-              setPresetId('custom');
-              setPreprocess((p) => ({ ...p, denoise: e.target.checked }));
-            }}
-          />
-          Khử nhiễu
-        </label>
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input
-            type="checkbox"
-            checked={preprocess.adaptiveThreshold}
-            onChange={(e) => {
-              setPresetId('custom');
-              setPreprocess((p) => ({ ...p, adaptiveThreshold: e.target.checked }));
-            }}
-          />
-          Thích ứng
-        </label>
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input
-            type="checkbox"
-            checked={preprocess.invert}
-            onChange={(e) => {
-              setPresetId('custom');
-              setPreprocess((p) => ({ ...p, invert: e.target.checked }));
-            }}
-          />
-          Đảo màu
-        </label>
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          Tương phản
-          <input
-            type="range"
-            min="0.8"
-            max="2.4"
-            step="0.1"
-            value={preprocess.contrast}
-            onChange={(e) => setPreprocess((p) => ({ ...p, contrast: Number(e.target.value) }))}
-            style={{ width: 70 }}
-          />
-        </label>
-        <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input
-            type="checkbox"
-            checked={preprocess.threshold !== null}
-            onChange={(e) => setPreprocess((p) => ({ ...p, threshold: e.target.checked ? 145 : null }))}
-          />
-          Ngưỡng
-        </label>
         <select
           className="yk-select"
           style={{ width: 'auto' }}
-          value={String(preprocess.upscale)}
-          onChange={(e) =>
-            setPreprocess((p) => ({ ...p, upscale: Number(e.target.value) as 1 | 1.5 | 2 }))
-          }
+          value={overlayMode}
+          onChange={(e) => setOverlayMode(e.target.value as OverlayReadingMode)}
+          data-testid="manga-overlay-mode-select"
+          aria-label="Chế độ overlay"
         >
-          <option value="1">1×</option>
-          <option value="1.5">1.5×</option>
-          <option value="2">2×</option>
+          <option value="immersion">Overlay: Immersion</option>
+          <option value="bilingual">Overlay: Bilingual</option>
+          <option value="translation">Overlay: Translation</option>
         </select>
+        <button
+          type="button"
+          className="yk-btn yk-btn-sm"
+          onClick={() => setShowOverlays((v) => !v)}
+          data-testid="manga-toggle-overlays-btn"
+        >
+          {showOverlays ? 'Ẩn overlay' : 'Hiện overlay'}
+        </button>
       </div>
 
       <div className="yk-manga-layout">
@@ -867,17 +991,22 @@ export function MangaWorkspace({
                 src={previewUrl}
                 alt={sourceName || 'Manga preview'}
                 draggable={false}
+                onLoad={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setBoxSize({ width: r.width / zoom, height: r.height / zoom });
+                }}
                 style={{
                   maxWidth: '100%',
-                  maxHeight: '62vh',
+                  maxHeight: '64vh',
                   display: 'block',
                   transform: `rotate(${preprocess.rotation}deg)`,
                 }}
               />
+
               {regions.map((r) => (
-                <button
+                <div
                   key={r.id}
-                  type="button"
+                  data-testid="manga-region-box"
                   onClick={(ev) => {
                     ev.stopPropagation();
                     setActiveRegionId(r.id);
@@ -895,12 +1024,17 @@ export function MangaWorkspace({
                     top: `${r.ny * 100}%`,
                     width: `${r.nw * 100}%`,
                     height: `${r.nh * 100}%`,
-                    border: activeRegionId === r.id ? '2px solid #E9D7AD' : '2px solid #8196AC',
+                    border:
+                      activeRegionId === r.id
+                        ? '2px solid #E9D7AD'
+                        : r.source === 'heuristic'
+                          ? '2px dashed #60A5FA'
+                          : '2px solid #8196AC',
                     background:
                       activeRegionId === r.id
-                        ? 'rgba(233, 215, 173, 0.22)'
-                        : 'rgba(129, 150, 172, 0.14)',
-                    padding: 0,
+                        ? 'rgba(233, 215, 173, 0.16)'
+                        : 'rgba(96, 165, 250, 0.08)',
+                    boxSizing: 'border-box',
                     cursor: 'pointer',
                   }}
                 >
@@ -911,15 +1045,136 @@ export function MangaWorkspace({
                       left: -2,
                       background: '#101C2B',
                       color: '#E9D7AD',
-                      fontSize: 11,
-                      padding: '1px 5px',
+                      fontSize: 10.5,
+                      padding: '1px 4px',
                       borderRadius: 3,
+                      pointerEvents: 'none',
                     }}
                   >
                     #{r.order + 1}
                   </span>
-                </button>
+                  {activeRegionId === r.id ? (
+                    <div
+                      title="Kéo để đổi kích thước vùng"
+                      onPointerDown={(ev) => {
+                        ev.stopPropagation();
+                        const p = pointerToNormalized(ev.clientX, ev.clientY);
+                        if (!p) return;
+                        resizeRef.current = {
+                          id: r.id,
+                          startX: p.x,
+                          startY: p.y,
+                          origW: r.nw,
+                          origH: r.nh,
+                        };
+                        ev.currentTarget.setPointerCapture(ev.pointerId);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: -4,
+                        bottom: -4,
+                        width: 10,
+                        height: 10,
+                        background: '#E9D7AD',
+                        border: '1px solid #101C2B',
+                        borderRadius: 2,
+                        cursor: 'nwse-resize',
+                      }}
+                    />
+                  ) : null}
+                </div>
               ))}
+
+              {/* Adjacent non-overlapping interactive overlay cards */}
+              {showOverlays
+                ? overlayRegions.map((r) => {
+                    const p = placementById.get(r.id);
+                    if (!p || p.placement === 'panel-fallback') return null;
+                    const revealed = revealedIds.has(r.id);
+                    const jpText = r.result?.editedText ?? '';
+                    const trText = r.translationVi || r.translationEn;
+                    return (
+                      <div
+                        key={`ov_${r.id}`}
+                        data-testid="manga-overlay-card"
+                        onClick={(ev) => ev.stopPropagation()}
+                        style={{
+                          position: 'absolute',
+                          left: p.x,
+                          top: p.y,
+                          width: p.width,
+                          maxHeight: 130,
+                          overflowY: 'auto',
+                          background: 'rgba(16, 28, 43, 0.93)',
+                          color: '#F3EFE6',
+                          border: '1px solid #E9D7AD',
+                          borderRadius: 6,
+                          padding: '4px 6px',
+                          fontSize: 11,
+                          lineHeight: 1.35,
+                          zIndex: 5,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+                          <span style={{ color: '#E9D7AD', fontWeight: 600 }}>#{r.order + 1}</span>
+                          <button
+                            type="button"
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#8196AC',
+                              cursor: 'pointer',
+                              fontSize: 10,
+                              padding: 0,
+                            }}
+                            onClick={() =>
+                              setRevealedIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(r.id)) next.delete(r.id);
+                                else next.add(r.id);
+                                return next;
+                              })
+                            }
+                          >
+                            {revealed ? 'Ẩn gốc' : 'Gốc'}
+                          </button>
+                        </div>
+                        {overlayMode === 'immersion' || overlayMode === 'bilingual' || revealed ? (
+                          <button
+                            type="button"
+                            className="yk-jp-serif"
+                            style={{
+                              display: 'block',
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#F3EFE6',
+                              padding: 0,
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              fontSize: 11.5,
+                            }}
+                            onClick={() => {
+                              setEditedText(jpText);
+                              void handleLookup(jpText);
+                            }}
+                          >
+                            {jpText}
+                          </button>
+                        ) : null}
+                        {(overlayMode === 'bilingual' || overlayMode === 'translation') && !revealed ? (
+                          <div style={{ color: '#E9D7AD', marginTop: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            {r.translationVi ? <div>{r.translationVi}</div> : null}
+                            {r.translationEn ? (
+                              <div style={{ color: '#cbd5e1', fontSize: 10.5 }}>{r.translationEn}</div>
+                            ) : null}
+                            {!trText ? <div>Chưa dịch</div> : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                : null}
+
               {draftRect ? (
                 <div
                   style={{
@@ -938,7 +1193,7 @@ export function MangaWorkspace({
           ) : (
             <div className="yk-empty-state" style={{ padding: 36 }}>
               <strong>Kéo thả ảnh vào đây, dán (Ctrl+V), hoặc nhấn &ldquo;Nhập ảnh&rdquo;</strong>
-              <span>Hỗ trợ PNG, JPEG, WebP (kiểm tra chữ ký tệp &amp; giới hạn kích thước trước khi giải mã).</span>
+              <span>Hỗ trợ PNG, JPEG, WebP. Sau khi tải, nhấn &ldquo;Tự động phát hiện vùng chữ&rdquo; hoặc vẽ thủ công.</span>
             </div>
           )}
         </div>
@@ -946,7 +1201,7 @@ export function MangaWorkspace({
         <aside className="yk-manga-side">
           <div className="yk-entry-card" style={{ gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 13.5 }}>Vùng chọn ({regions.length})</strong>
+              <strong style={{ fontSize: 13.5 }}>Vùng chữ ({regions.length})</strong>
               <div style={{ display: 'flex', gap: 6 }}>
                 {running ? (
                   <button
@@ -974,6 +1229,7 @@ export function MangaWorkspace({
                         className="yk-btn yk-btn-sm"
                         disabled={!sourceBlob}
                         onClick={() => void handleRunAllRegions()}
+                        data-testid="manga-run-all-ocr-btn"
                       >
                         OCR tất cả
                       </button>
@@ -990,15 +1246,15 @@ export function MangaWorkspace({
             ) : null}
 
             {regions.length > 0 ? (
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 210, overflowY: 'auto' }}>
                 {regions.map((r, idx) => (
                   <li
                     key={r.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 6,
-                      padding: '5px 8px',
+                      gap: 5,
+                      padding: '5px 7px',
                       borderRadius: 6,
                       border:
                         activeRegionId === r.id
@@ -1010,13 +1266,20 @@ export function MangaWorkspace({
                     <button
                       type="button"
                       className="yk-btn yk-btn-sm"
-                      onClick={() => setActiveRegionId(r.id)}
+                      onClick={() => {
+                        setActiveRegionId(r.id);
+                        if (r.result) {
+                          setEditedText(r.result.editedText);
+                          setActiveRawText(r.result.rawText);
+                          setActiveConfidence(r.result.confidence);
+                        }
+                      }}
                     >
                       #{idx + 1}
                     </button>
                     <select
                       className="yk-select"
-                      style={{ width: 'auto', fontSize: 11.5 }}
+                      style={{ width: 'auto', fontSize: 11 }}
                       value={r.orientation}
                       onChange={(e) => {
                         const val = e.target.value as OcrOrientation;
@@ -1025,37 +1288,20 @@ export function MangaWorkspace({
                         );
                       }}
                     >
-                      <option value="auto">{t.ocrAuto}</option>
-                      <option value="horizontal">{t.ocrHorizontal}</option>
-                      <option value="vertical">{t.ocrVertical}</option>
+                      <option value="auto">Tự động</option>
+                      <option value="horizontal">Ngang</option>
+                      <option value="vertical">Dọc</option>
                     </select>
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {r.result?.editedText || 'Chưa OCR'}
+                      {r.result?.editedText || (r.source === 'heuristic' ? 'Tự động' : 'Thủ công')}
                     </span>
-                    <button
-                      type="button"
-                      className="yk-btn yk-btn-sm"
-                      disabled={idx === 0}
-                      onClick={() => moveRegion(r.id, -1)}
-                      aria-label="Lên"
-                    >
+                    <button type="button" className="yk-btn yk-btn-sm" disabled={idx === 0} onClick={() => moveRegion(r.id, -1)}>
                       ↑
                     </button>
-                    <button
-                      type="button"
-                      className="yk-btn yk-btn-sm"
-                      disabled={idx === regions.length - 1}
-                      onClick={() => moveRegion(r.id, 1)}
-                      aria-label="Xuống"
-                    >
+                    <button type="button" className="yk-btn yk-btn-sm" disabled={idx === regions.length - 1} onClick={() => moveRegion(r.id, 1)}>
                       ↓
                     </button>
-                    <button
-                      type="button"
-                      className="yk-btn yk-btn-sm"
-                      onClick={() => deleteRegion(r.id)}
-                      aria-label="Xóa vùng"
-                    >
+                    <button type="button" className="yk-btn yk-btn-sm" onClick={() => deleteRegion(r.id)}>
                       ×
                     </button>
                   </li>
@@ -1063,7 +1309,7 @@ export function MangaWorkspace({
               </ul>
             ) : (
               <div style={{ fontSize: 12, color: 'var(--yk-text-subtle)' }}>
-                Bạn có thể nhấn OCR toàn ảnh hoặc kéo chuột trên ảnh để thêm nhiều vùng chữ thủ công.
+                Nhấn &ldquo;Tự động phát hiện vùng chữ&rdquo; hoặc kéo chuột trên ảnh để tạo vùng chọn thủ công.
               </div>
             )}
           </div>
@@ -1082,23 +1328,34 @@ export function MangaWorkspace({
               className="yk-input yk-jp-serif"
               rows={4}
               value={editedText}
-              onChange={(e) => setEditedText(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setEditedText(nextVal);
+                // Clear stale translation whenever user edits transcription
+                setTranslationRes(null);
+                if (activeRegionId) {
+                  setRegions((prev) =>
+                    prev.map((r) =>
+                      r.id === activeRegionId
+                        ? {
+                            ...r,
+                            userEdited: true,
+                            translationVi: undefined,
+                            translationEn: undefined,
+                            result: r.result ? { ...r.result, editedText: nextVal } : undefined,
+                          }
+                        : r,
+                    ),
+                  );
+                }
+              }}
               placeholder="Văn bản tiếng Nhật sau OCR..."
               data-testid="manga-ocr-output"
             />
             {activeRawText && activeRawText.trim() !== editedText.trim() ? (
               <details style={{ fontSize: 11.5, color: 'var(--yk-text-subtle)' }}>
                 <summary style={{ cursor: 'pointer' }}>Xem kết quả OCR thô (chưa chỉnh sửa)</summary>
-                <pre
-                  style={{
-                    margin: '6px 0 0',
-                    whiteSpace: 'pre-wrap',
-                    background: 'var(--yk-bg-canvas)',
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    border: '1px solid var(--yk-border)',
-                  }}
-                >
+                <pre style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', background: 'var(--yk-bg-canvas)', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--yk-border)' }}>
                   {activeRawText}
                 </pre>
               </details>
@@ -1143,17 +1400,6 @@ export function MangaWorkspace({
                 title="Chỉ dùng Chrome Built-in Translator trên thiết bị (không dùng API key trên web)"
               >
                 {translating ? 'Đang dịch...' : 'Dịch (Built-in)'}
-              </button>
-              <button
-                type="button"
-                className="yk-btn yk-btn-sm"
-                disabled={!editedText}
-                onClick={() => {
-                  void navigator.clipboard?.writeText(editedText);
-                  onNotice(t.copiedNotice);
-                }}
-              >
-                {t.copyAction}
               </button>
             </div>
 

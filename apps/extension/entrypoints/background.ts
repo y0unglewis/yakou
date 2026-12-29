@@ -41,6 +41,7 @@ import {
 
 const OVERLAY_SCRIPT_FILE = 'content-scripts/yakou-overlay.js';
 const CROPPER_SCRIPT_FILE = 'content-scripts/yakou-cropper.js';
+const MANGA_OVERLAY_SCRIPT_FILE = 'content-scripts/yakou-manga-overlay.js';
 const DYNAMIC_SCRIPT_PREFIX = 'yakou-origin-';
 const GEMINI_SESSION_KEY_NAME = 'yakou_gemini_session_key';
 const PENDING_OCR_CROP_SESSION_KEY = 'yakou_pending_ocr_crop';
@@ -65,6 +66,9 @@ interface PendingOcrCropPayload {
   pageUrl: string;
   pageTitle?: string;
   capturedAt: string;
+  sourceTabId?: number;
+  sourceOrigin?: string;
+  cropRect?: Parameters<typeof mapViewportRectToBitmap>[0];
 }
 
 function generateCaptureToken(): string {
@@ -677,6 +681,9 @@ export default defineBackground(() => {
           pageUrl: isCapturableWebUrl(msg.pageUrl) ? msg.pageUrl : armed.url,
           pageTitle: msg.pageTitle?.slice(0, 300),
           capturedAt: new Date().toISOString(),
+          sourceTabId: armed.tabId,
+          sourceOrigin: new URL(armed.url).origin,
+          cropRect: msg.rect,
         };
         await chrome.storage.session.set({ [PENDING_OCR_CROP_SESSION_KEY]: payload });
         const ocrUrl = chrome.runtime.getURL('options.html#ocr');
@@ -817,6 +824,54 @@ export default defineBackground(() => {
           return { ok: true, data: { cancelled: true } };
         }
         return { ok: true, data: { cancelled: false } };
+      }
+
+      // --- Phase 5.3 On-page manga translation overlay RPCs ---
+      case 'PUSH_MANGA_OVERLAY_TO_TAB': {
+        let targetTab: chrome.tabs.Tab;
+        try {
+          targetTab = await chrome.tabs.get(msg.tabId);
+        } catch {
+          return { ok: false, code: 'TAB_NOT_FOUND', error: 'Tab gốc đã đóng.' };
+        }
+        if (
+          !targetTab.id ||
+          !isCapturableWebUrl(targetTab.url) ||
+          new URL(targetTab.url!).origin !== msg.expectedOrigin
+        ) {
+          return {
+            ok: false,
+            code: 'TAB_CHANGED',
+            error: 'Tab gốc đã chuyển sang trang khác. Đã hủy hiển thị overlay.',
+          };
+        }
+        await chrome.scripting.executeScript({
+          target: { tabId: targetTab.id },
+          func: (p: { mode: string; items: unknown[] }) => {
+            (globalThis as unknown as { __yakouMangaOverlayPayload?: unknown }).__yakouMangaOverlayPayload = p;
+          },
+          args: [{ mode: msg.mode, items: msg.items }],
+        });
+        await chrome.scripting.executeScript({
+          target: { tabId: targetTab.id },
+          files: [MANGA_OVERLAY_SCRIPT_FILE],
+        });
+        return { ok: true, data: { displayed: true, count: msg.items.length } };
+      }
+
+      case 'CLEAR_MANGA_OVERLAY': {
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: msg.tabId },
+            func: () => {
+              const g = globalThis as unknown as { __yakouClearMangaOverlay?: () => void };
+              g.__yakouClearMangaOverlay?.();
+            },
+          });
+        } catch {
+          // Tab may already be closed or navigated away
+        }
+        return { ok: true, data: { cleared: true } };
       }
     }
   }
